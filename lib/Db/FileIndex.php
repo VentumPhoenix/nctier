@@ -147,6 +147,37 @@ class FileIndex {
 	}
 
 	/**
+	 * Where the files referring to an object are, for messages to the
+	 * administrator: "<owner>/<path>", or "file <id>" when the file cache does
+	 * not know the file (any more).
+	 *
+	 * @return list<string>
+	 */
+	public function describeFilesOf(int $objectId, int $limit): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('n.fileid', 'f.path', 's.id AS storage_string')
+			->from(self::TABLE, 'n')
+			->leftJoin('n', 'filecache', 'f', $qb->expr()->eq('f.fileid', 'n.fileid'))
+			->leftJoin('f', 'storages', 's', $qb->expr()->eq('s.numeric_id', 'f.storage'))
+			->where($qb->expr()->eq('n.object_id', $qb->createNamedParameter($objectId, IQueryBuilder::PARAM_INT)))
+			->orderBy('n.fileid', 'ASC')
+			->setMaxResults($limit);
+		$result = $qb->executeQuery();
+		$files = [];
+		while ($row = $result->fetch()) {
+			if ($row['path'] === null) {
+				$files[] = 'file ' . $row['fileid'];
+				continue;
+			}
+			$storage = (string)$row['storage_string'];
+			$owner = str_starts_with($storage, 'home::') ? substr($storage, 6) : $storage;
+			$files[] = $owner . '/' . $row['path'];
+		}
+		$result->closeCursor();
+		return $files;
+	}
+
+	/**
 	 * @return array<string, array{count: int, bytes: int}> keyed by state name
 	 */
 	public function statistics(): array {

@@ -19,6 +19,8 @@ final class AuditReport {
 	public array $unknownSample = [];
 	/** @var list<string> */
 	public array $problems = [];
+	/** @var array<string, list<string>> missing object key => files that still refer to it */
+	public array $affectedFiles = [];
 
 	public static function notRun(string $why): self {
 		$report = new self();
@@ -37,6 +39,7 @@ final class AuditReport {
 			'unknownObjects' => $this->unknownObjects,
 			'unknownSample' => $this->unknownSample,
 			'problems' => array_slice($this->problems, 0, 50),
+			'affectedFiles' => array_slice($this->affectedFiles, 0, 50, true),
 		];
 	}
 }

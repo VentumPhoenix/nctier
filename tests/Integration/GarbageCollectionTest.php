@@ -203,6 +203,47 @@ final class GarbageCollectionTest extends IntegrationTestCase {
 		$this->assertPlaceholder($this->file($uid, 'waiting.jpg'));
 	}
 
+	public function testLostObjectIsForgottenOnlyOnceNothingRefersToIt(): void {
+		$uid = $this->createUser();
+		$this->loginAsUser($uid);
+		$lost = $this->coldFile($uid, 'lost.jpg');
+		unlink($this->objectPath($lost));
+
+		$audit = Server::get(AuditService::class);
+		$report = $audit->audit();
+		self::assertSame([$uid . '/files/lost.jpg'], $report->affectedFiles[$lost->objectKey]);
+
+		// The file still exists.
+		$this->sweepAndCollect();
+		$result = $audit->forgetLost();
+		self::assertSame([], $result['forgotten']);
+		self::assertArrayHasKey($lost->objectKey, $result['kept']);
+
+		// In the trash bin, its placeholder still refers to the object.
+		$this->file($uid, 'lost.jpg')->delete();
+		$this->sweepAndCollect();
+		self::assertSame([], $audit->forgetLost()['forgotten']);
+
+		$user = Server::get(\OCP\IUserManager::class)->get($uid);
+		$trash = Server::get(\OCA\Files_Trashbin\Trash\ITrashManager::class);
+		foreach ($trash->listTrashRoot($user) as $item) {
+			$trash->removeItem($item);
+		}
+		// The latest sweep still saw the placeholder: evidence from a new sweep is needed.
+		self::assertSame([], $audit->forgetLost()['forgotten']);
+
+		[$sweep, $gc] = $this->sweepAndCollect();
+		self::assertTrue($sweep->isComplete(), (string)$sweep->errorSummary());
+		self::assertNotNull($gc->notRun, 'Garbage collection stays suspended until the loss is acknowledged');
+		$result = $audit->forgetLost();
+		self::assertSame([$lost->objectKey], $result['forgotten']);
+		self::assertSame(ObjectState::DELETED, $this->object($lost)->state);
+
+		[, $gc] = $this->sweepAndCollect();
+		self::assertNull($gc->notRun);
+		self::assertNull(Server::get(TieringRunner::class)->runUploads(new RunOptions(false, true))->notRun);
+	}
+
 	public function testSecondInstanceWithSameIdentitySuspendsGarbageCollection(): void {
 		$uid = $this->createUser();
 		$gone = $this->coldFile($uid, 'gone.jpg');

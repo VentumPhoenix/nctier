@@ -101,6 +101,22 @@ class ObjectRepository {
 			->executeStatement();
 	}
 
+	/**
+	 * missing → deleted, for an object that is lost for good and that nothing
+	 * refers to any more: complete sweep $sweepId did not see a placeholder
+	 * for it, and no reference was created since that sweep started.
+	 */
+	public function forgetLost(int $id, int $sweepId, int $sweepStartedAt): bool {
+		$qb = $this->db->getQueryBuilder();
+		return $qb->update(self::TABLE)
+			->set('state', $qb->createNamedParameter(ObjectState::DELETED, IQueryBuilder::PARAM_INT))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('state', $qb->createNamedParameter(ObjectState::MISSING, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->lt('last_seen_sweep', $qb->createNamedParameter($sweepId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->lt('last_ref_at', $qb->createNamedParameter($sweepStartedAt, IQueryBuilder::PARAM_INT)))
+			->executeStatement() === 1;
+	}
+
 	public function find(int $id): ?ObjectRow {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')->from(self::TABLE)

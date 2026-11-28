@@ -540,8 +540,23 @@ alerted.
 Weekly, and on demand, the audit lists the store and compares it with the
 database. A referenced object that is missing or has the wrong size is
 critical: GC is suspended, tiering pauses and administrators are notified.
-Objects on the store that the database does not know are reported, never
-deleted.
+Tiering means uploads and evictions alike, and `--force` does not override
+it: no further local copy is replaced while the store is known to lose data.
+Recalls keep working. Objects on the store that the database does not know
+are reported, never deleted.
+
+The audit names the files that need a missing object. There are two ways
+out:
+
+- **The object comes back** (restored from a NAS snapshot, a remount): the
+  next audit finds it with the right size and everything resumes.
+- **The data is lost for good**: the administrator deletes the affected files
+  in Nextcloud, including their trash bin items and versions, runs a sweep
+  and then `occ nctier:audit --forget-lost`. That marks a missing object as
+  deleted only if the latest complete sweep found no placeholder for it, no
+  index row names it, and nothing referenced it since that sweep started:
+  the same kind of evidence that garbage collection needs (§9.3). It deletes
+  nothing; it only stops waiting for data that will not come back.
 
 ### 9.6 Clone protection
 
@@ -599,7 +614,7 @@ problem is resolved.
 | `nctier:recall <path>…  \| --file-id … \| --all` | bring files back |
 | `nctier:inspect <path>` | tiering state, placeholder header, object, history |
 | `nctier:sweep [--gc] [--dry-run] [--confirm-instance]` | sweep and garbage collection |
-| `nctier:audit` | compare the store with the database |
+| `nctier:audit [--forget-lost]` | compare the store with the database; give up on lost objects nothing refers to any more (§9.5) |
 
 ### 10.4 Disaster recovery
 
@@ -703,7 +718,7 @@ Settings live in app config. Store credentials are encrypted with Nextcloud's
 | crash anywhere | atomic renames plus idempotent jobs; the sweep re-indexes |
 | database restored or lost | placeholders are self-describing; the sweep rebuilds |
 | app disabled | the placeholder notice is shown instead of content; no data loss; versions keep references |
-| NAS object deleted externally | the audit detects it: GC suspended, alert |
+| NAS object deleted externally | the audit detects it: GC and tiering suspended, alert naming the affected files (§9.5) |
 | wrong or foreign store configured | marker mismatch: store refused |
 | instance cloned | heartbeat nonce conflict: GC suspended |
 | bug in reference tracking | two sweeps, retention, remote trash, plus NAS snapshots |

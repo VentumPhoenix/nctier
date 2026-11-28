@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace OCA\NcTier\Service;
 
+use OCA\NcTier\Db\EventLog;
+use OCA\NcTier\Db\FileIndex;
 use OCA\NcTier\Db\ObjectRepository;
 use OCA\NcTier\Db\ObjectState;
 use OCA\NcTier\Db\RunRepository;
@@ -17,18 +19,23 @@ use Psr\Log\LoggerInterface;
 
 /**
  * Compares the store with the database (design §9.5). Objects that should be
- * there but are not are marked missing, which suspends garbage collection.
- * Objects the database does not know are reported, never deleted.
+ * there but are not are marked missing, which suspends garbage collection
+ * and tiering. Objects the database does not know are reported, never
+ * deleted.
  */
 class AuditService {
 	public const KIND = 'audit';
+	private const AFFECTED_FILES = 10;
 
 	public function __construct(
 		private readonly Settings $settings,
 		private readonly StoreProvider $stores,
 		private readonly StoreIdentity $identity,
 		private readonly ObjectRepository $objects,
+		private readonly FileIndex $index,
 		private readonly RunRepository $runs,
+		private readonly JobLock $locks,
+		private readonly EventLog $events,
 		private readonly ITimeFactory $time,
 		private readonly LoggerInterface $logger,
 	) {
@@ -64,6 +71,7 @@ class AuditService {
 				$justMarked[$object->id] = true;
 				$problem = $size === null ? 'missing' : sprintf('%d bytes instead of %d', $size, $object->size);
 				$report->problems[] = $object->objectKey . ': ' . $problem;
+				$report->affectedFiles[$object->objectKey] = $this->index->describeFilesOf($object->id, self::AFFECTED_FILES);
 				$this->logger->critical('Audit: remote object {key} is {problem}', ['app' => 'nctier', 'key' => $object->objectKey, 'problem' => $problem]);
 			}
 			foreach ($this->objects->iterateStore($storeId, ObjectState::MISSING) as $object) {
@@ -77,6 +85,7 @@ class AuditService {
 					$report->foundAgain++;
 				} else {
 					$report->problems[] = $object->objectKey . ': still missing';
+					$report->affectedFiles[$object->objectKey] = $this->index->describeFilesOf($object->id, self::AFFECTED_FILES);
 				}
 			}
 			foreach ($this->objects->iterateStore($storeId, ObjectState::UPLOADING) as $object) {
@@ -91,5 +100,64 @@ class AuditService {
 			$this->runs->finish($runId, RunRepository::STATUS_FAILED, $report->toArray(), $e->getMessage(), $this->time->getTime());
 		}
 		return $report;
+	}
+
+	/**
+	 * Give up on objects that are lost for good, once nothing refers to them
+	 * any more, so that garbage collection and tiering can resume.
+	 *
+	 * This deletes nothing; it only stops waiting for data that will not come
+	 * back. The evidence required is the same as for garbage collection
+	 * (design §9.3): the latest sweep is complete and found no placeholder for
+	 * the object, no index row names it, and no reference was created since
+	 * that sweep started.
+	 *
+	 * @return array{notRun: ?string, forgotten: list<string>, kept: array<string, string>}
+	 */
+	public function forgetLost(): array {
+		$result = ['notRun' => null, 'forgotten' => [], 'kept' => []];
+		$storeId = $this->settings->storeId();
+		if ($storeId === null) {
+			$result['notRun'] = 'the store has not been initialised';
+			return $result;
+		}
+		// No sweep may start in between: its evidence is what this relies on.
+		if (!$this->locks->acquire(SweepService::LEASE, 600)) {
+			$result['notRun'] = 'a sweep or garbage collection is running';
+			return $result;
+		}
+		try {
+			$sweep = $this->runs->last(SweepService::KIND);
+			if ($sweep === null || $sweep->status !== RunRepository::STATUS_COMPLETE) {
+				$result['notRun'] = 'the latest sweep is not complete; run occ nctier:sweep first';
+				return $result;
+			}
+			foreach ($this->objects->iterateStore($storeId, ObjectState::MISSING) as $object) {
+				$key = $object->objectKey;
+				if ($object->lastSeenSweep >= $sweep->id) {
+					$result['kept'][$key] = 'the latest sweep found a placeholder for it (in a user folder, trash bin or version)';
+					continue;
+				}
+				$files = $this->index->describeFilesOf($object->id, 3);
+				if ($files !== []) {
+					$result['kept'][$key] = 'still referred to by ' . implode(', ', $files);
+					continue;
+				}
+				if ($object->lastRefAt >= $sweep->startedAt) {
+					$result['kept'][$key] = 'referred to since the latest sweep started; sweep again';
+					continue;
+				}
+				if (!$this->objects->forgetLost($object->id, $sweep->id, $sweep->startedAt)) {
+					$result['kept'][$key] = 'changed meanwhile';
+					continue;
+				}
+				$result['forgotten'][] = $key;
+				$this->events->add('forget-lost', null, $object->id, ['key' => $key, 'sweep' => $sweep->id], $this->time->getTime());
+				$this->logger->warning('Gave up on lost remote object {key}; nothing refers to it any more', ['app' => 'nctier', 'key' => $key]);
+			}
+		} finally {
+			$this->locks->release(SweepService::LEASE);
+		}
+		return $result;
 	}
 }
