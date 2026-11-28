@@ -91,6 +91,11 @@ class ManifestService {
 			->innerJoin('n', 'filecache', 'f', $qb->expr()->eq('f.fileid', 'n.fileid'))
 			->innerJoin('f', 'storages', 's', $qb->expr()->eq('s.numeric_id', 'f.storage'))
 			->where($qb->expr()->eq('o.store_id', $qb->createNamedParameter($storeId)))
+			// A file changed since it was tiered no longer holds that object
+			// (its row goes at the next sweep): listing it would restore old
+			// content under its current name.
+			->andWhere($qb->expr()->eq('f.size', 'n.local_size'))
+			->andWhere($qb->expr()->eq('f.storage_mtime', 'n.local_mtime'))
 			->andWhere($qb->expr()->gt('n.fileid', $qb->createNamedParameter($afterFileId, IQueryBuilder::PARAM_INT)))
 			->orderBy('n.fileid', 'ASC')
 			->setMaxResults(self::BATCH);
