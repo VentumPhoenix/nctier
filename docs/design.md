@@ -143,6 +143,14 @@ If the magic matches but the header does not parse, the HMAC is wrong or the
 sizes disagree, the file is treated as a **damaged placeholder**: reads fail,
 an administrator is notified, and garbage collection is suspended (P4, P5).
 
+A user can upload such a file too: one built to look like a placeholder, or
+a raw placeholder from an old backup. It cannot point at anybody's data,
+because its signature cannot be right, but it does suspend garbage
+collection for the whole instance until an administrator deletes it; the
+notification names the path. Nothing is lost meanwhile, deletions only
+wait. This is the price of P4: an unreadable placeholder might be a real
+one whose object is still needed.
+
 Detection deliberately does not depend on the database, on sparseness or on
 file modes. A placeholder copied byte for byte by any code path (Nextcloud has
 several, see §6.3) is still recognised, and so is a placeholder restored from a

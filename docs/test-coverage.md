@@ -16,8 +16,8 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 194 scenarios below, 103 are covered, 20 partial and 71 missing;
-18 of the open ones are P1. The §14 table only refers back to rows elsewhere
+Of the 194 scenarios below, 107 are covered, 19 partial and 68 missing;
+15 of the open ones are P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
 ## Read this first
@@ -82,7 +82,7 @@ Fix them along with the tests.
 | Damaged placeholder: reads fail, never raw bytes | covered | `FailureModesTest::testDamagedPlaceholderIsNeverServedAsContent` | |
 | Damaged placeholder: GC suspended | covered | `GarbageCollectionTest::testDamagedPlaceholderSuspendsGarbageCollection` | |
 | Damaged placeholder: administrator notified | missing | no test looks at notifications at all (see §10.2) | P1 |
-| Forged placeholder (valid structure, other instance's secret, or another user's object key) is refused by the wrapper, not just by the codec | partial | only `PlaceholderFormatTest::testWrongKeyIsDetected` (unit); no integration test drops a forged placeholder into a home folder | P1 |
+| Forged placeholder (valid structure, wrong secret, another user's object key) uploaded by a user: never served, neither as the other user's content nor as raw bytes; recall refused | covered | `WrapperTest::testForgedPlaceholderPointingAtAnotherUsersObjectIsNeverServed` | |
 | Permissions and owner of the original are kept on the placeholder | missing | | P3 |
 | Temp names, long file names within limits | covered | `PlaceholderFileTest` | |
 
@@ -117,10 +117,10 @@ Fix them along with the tests.
 | Wrapper on the root storage (group folders); not on shared mounts; not on non-Local external storages | missing | | P2 |
 | `fopen(r)` on a cold file streams verified content, records access, queues recall | covered | `LifecycleTest`, `WebDavTest::testSyncClientsSeeNoChangeThroughTheWholeLifecycle` | |
 | `fopen(w)` and full overwrite replace the placeholder | covered | `LifecycleTest::testOverwriteReplacesPlaceholder`, `WebDavTest::testNasOfflineOverHttp` | |
-| `fopen(x, x+)` on an existing cold file fails as on any file | missing | | P3 |
+| `fopen(x, x+)` on an existing cold file fails as on any file | covered | `WrapperTest::testExclusiveCreateOverAColdFileFailsLikeOverAnyFile` | |
 | `fopen(a)` recalls first, then appends | covered | `LifecycleTest::testAppendToColdFileRecallsFirst` | |
-| `fopen(r+, a+, c, c+)` recall first; a partial write never lands in a placeholder | missing | only `a` is tested | P1 |
-| `fopen(r+, a, c)` while the NAS is offline fails and leaves the placeholder unchanged | missing | | P1 |
+| `fopen(r+, a, a+, c, c+)` recall first; a partial write never lands in a placeholder | covered | `WrapperTest::testWritesThatKeepTheExistingBytesBringTheContentBackFirst` | |
+| `fopen(r+, a, a+, c, c+)` while the NAS is offline fails and leaves the placeholder unchanged | covered | `WrapperTest::testWritesThatKeepTheExistingBytesFailWhileTheNasIsOffline` | |
 | `file_get_contents` verifies SHA-256 | covered | `FailureModesTest::testCorruptObjectIsNeverServedInFull` | |
 | `hash` uses the stored checksums, other algorithms hash the stream | covered | `LifecycleTest::testHashOfColdFileUsesStoredChecksum` | |
 | `getLocalFile` recalls and returns real content | covered | `LifecycleTest::testGetLocalFileReturnsRealContent` | |
