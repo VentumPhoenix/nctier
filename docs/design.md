@@ -486,7 +486,12 @@ same second, the rules treat their order as unknown and keep the object.
 A sweep walks every location where placeholders can exist:
 
 - the whole data directory, except Nextcloud's own `appdata_<instanceid>`
-  (only that one directory: a user may be called `appdata_something`)
+  (only that one directory: a user may be called `appdata_something`) and
+  the files at its top level. Those are Nextcloud's own (the SQLite
+  database, logs); no storage keeps files there. Opening the SQLite
+  database and closing it again would release the locks the sweeping
+  process itself holds on it (POSIX locks belong to the process), and a
+  concurrent write could corrupt it.
 - user homes outside the data directory (custom home paths)
 - all Local external storage roots
 

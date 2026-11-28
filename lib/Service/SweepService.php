@@ -216,6 +216,14 @@ class SweepService {
 				if ($type !== 0100000) {
 					continue;
 				}
+				// The top level of the data directory holds Nextcloud's own files
+				// (the SQLite database, logs), never a storage's files. Opening
+				// the SQLite database here and closing it again would release the
+				// locks this very process holds on it, and a concurrent write
+				// could then corrupt it.
+				if ($isDataDirectory && $dir === $root) {
+					continue;
+				}
 				if (PlaceholderFile::isTempName($name)) {
 					if ((int)$stat['mtime'] < $now - self::TEMP_MAX_AGE && @unlink($path)) {
 						$report->tempFilesRemoved++;

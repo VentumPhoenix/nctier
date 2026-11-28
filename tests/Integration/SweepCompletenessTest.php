@@ -180,6 +180,26 @@ final class SweepCompletenessTest extends IntegrationTestCase {
 		self::assertFileExists($this->objectPath($gone));
 	}
 
+	/**
+	 * The top level of the data directory holds Nextcloud's own files, the
+	 * SQLite database among them. The sweep must not open them: closing the
+	 * database file would drop this process's SQLite locks.
+	 */
+	public function testFilesAtTheTopOfTheDataDirectoryAreNeverOpened(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'a.jpg');
+		$dataDir = rtrim(Server::get(IConfig::class)->getSystemValueString('datadirectory'), '/');
+		$top = $dataDir . '/nctier-test-' . bin2hex(random_bytes(4)) . '.db';
+		file_put_contents($top, (string)file_get_contents($this->physicalPath($this->file($uid, 'a.jpg'))));
+		try {
+			[$sweep] = $this->sweepAndCollect();
+			self::assertTrue($sweep->isComplete(), (string)$sweep->errorSummary());
+			self::assertNotContains($top, $sweep->placeholderSample, 'Not even read');
+		} finally {
+			unlink($top);
+		}
+	}
+
 	public function testUnreadableDirectoryMakesTheSweepIncomplete(): void {
 		$uid = $this->createUser();
 		$gone = $this->coldFile($uid, 'gone.jpg');

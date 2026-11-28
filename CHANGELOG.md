@@ -31,6 +31,12 @@ versions with a suffix such as `-beta.1` are pre-releases.
   manifest, which replaced the manifest of the instance that owns the
   store, and the test object of the connection test. Nothing is written to
   a read-only store any more, and `--confirm-instance` refuses on one.
+- **Database corruption with SQLite:** the sweep read every large file in
+  the data directory, the SQLite database `nextcloud.db` included. Closing
+  that file again released the locks the sweeping process held on the
+  database, and web requests writing at the same time could corrupt it.
+  The sweep no longer opens the files at the top level of the data
+  directory, where only Nextcloud's own files are.
 - **Data loss:** the sweep skipped every directory in the data directory
   whose name starts with `appdata_`, meant for Nextcloud's own app data. A
   user called `appdata_something` is valid, though, and placeholders in
