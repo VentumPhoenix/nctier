@@ -16,7 +16,9 @@ use OCA\NcTier\Service\AuditService;
 use OCA\NcTier\Service\GcReport;
 use OCA\NcTier\Service\Maintenance;
 use OCA\NcTier\Service\RecallService;
+use OCA\NcTier\Service\RunOptions;
 use OCA\NcTier\Service\SweepReport;
+use OCA\NcTier\Service\TieringRunner;
 use OCA\NcTier\Store\ObjectPaths;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IConfig;
@@ -174,6 +176,31 @@ final class GarbageCollectionTest extends IntegrationTestCase {
 		self::assertSame(1, $report->foundAgain);
 		[, $gc] = $this->sweepAndCollect();
 		self::assertNull($gc->notRun);
+	}
+
+	public function testTieringPausesWhileObjectsAreMissing(): void {
+		$uid = $this->createUser();
+		$missing = $this->coldFile($uid, 'missing.jpg');
+		$waiting = $this->writeFile($uid, 'waiting.jpg', self::randomContent(150_000));
+		$this->age($waiting);
+		$saved = $this->objectPath($missing) . '.saved';
+		rename($this->objectPath($missing), $saved);
+		Server::get(AuditService::class)->audit();
+
+		// Not even --force moves files to a store that lost data.
+		$runner = Server::get(TieringRunner::class);
+		$uploads = $runner->runUploads(new RunOptions(false, true));
+		self::assertStringContainsString('missing', (string)$uploads->notRun);
+		$evictions = $runner->runEvictions(new RunOptions(false, true));
+		self::assertStringContainsString('missing', (string)$evictions->notRun);
+		$this->assertNotPlaceholder($this->file($uid, 'waiting.jpg'));
+		// A dry run changes nothing and still reports.
+		self::assertNull($runner->runUploads(new RunOptions(true, true))->notRun);
+
+		rename($saved, $this->objectPath($missing));
+		self::assertSame(1, Server::get(AuditService::class)->audit()->foundAgain);
+		$this->tier();
+		$this->assertPlaceholder($this->file($uid, 'waiting.jpg'));
 	}
 
 	public function testSecondInstanceWithSameIdentitySuspendsGarbageCollection(): void {

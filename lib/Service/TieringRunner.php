@@ -13,6 +13,8 @@ use OCA\NcTier\Db\AccessRepository;
 use OCA\NcTier\Db\FileIndex;
 use OCA\NcTier\Db\FileRow;
 use OCA\NcTier\Db\FileState;
+use OCA\NcTier\Db\ObjectRepository;
+use OCA\NcTier\Db\ObjectState;
 use OCA\NcTier\Store\RemoteStore;
 use OCA\NcTier\Stream\Throttle;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -37,6 +39,8 @@ class TieringRunner {
 		private readonly EvictionService $evictions,
 		private readonly FileIndex $index,
 		private readonly AccessRepository $access,
+		private readonly ObjectRepository $objects,
+		private readonly SelfTest $selfTest,
 		private readonly JobLock $locks,
 		private readonly ITimeFactory $time,
 		private readonly IConfig $config,
@@ -183,6 +187,14 @@ class TieringRunner {
 	}
 
 	private function gate(RunOptions $options, bool $dryRun): ?string {
+		// A dry run changes nothing, so only real runs need the safety checks.
+		// --force skips the policy (mode, time window), never the safety checks.
+		if (!$dryRun) {
+			$unsafe = $this->safetyProblem();
+			if ($unsafe !== null) {
+				return $unsafe;
+			}
+		}
 		if ($options->force) {
 			return null;
 		}
@@ -193,11 +205,30 @@ class TieringRunner {
 		if (!$dryRun && $mode !== Settings::MODE_ACTIVE) {
 			return 'tiering is in dry-run mode';
 		}
-		if ($this->config->getAppValue('core', 'encryption_enabled', 'no') === 'yes') {
-			return 'server-side encryption is enabled, which nctier does not support';
-		}
 		if (!$this->inWindow()) {
 			return 'outside the configured time window';
+		}
+		return null;
+	}
+
+	/**
+	 * Conditions under which no file may move to the store, whatever the mode:
+	 * an unsuitable environment such as server-side encryption or a file
+	 * system without sparse files (design §14), or a store that lost data it
+	 * should hold (design §9.5).
+	 */
+	private function safetyProblem(): ?string {
+		foreach ($this->selfTest->run() as $result) {
+			if ($result['status'] === 'error') {
+				return 'environment check failed: ' . $result['message'];
+			}
+		}
+		$storeId = $this->settings->storeId();
+		if ($storeId !== null) {
+			$missing = $this->objects->countInState($storeId, ObjectState::MISSING);
+			if ($missing > 0) {
+				return $missing . ' objects are missing from the cold storage; tiering is paused until this is resolved (see occ nctier:audit)';
+			}
 		}
 		return null;
 	}
