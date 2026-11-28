@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 VentumPhoenix
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Run occ inside the development container: dev/occ nctier:status
+set -euo pipefail
+# Git Bash on Windows would rewrite container paths like /var/www/html.
+export MSYS_NO_PATHCONV=1
+cd "$(dirname "$0")"
+exec docker compose exec -T -u www-data nextcloud php occ "$@"

@@ -1,0 +1,715 @@
+# nctier — Design
+
+Status: design baseline for version 0.1 (targets Nextcloud 31).
+This document is the reference for how nctier works and why. Code that
+contradicts it is a bug in one of the two.
+
+---
+
+## 1. Goal
+
+A Nextcloud app that keeps recently used files on the Nextcloud server's fast
+local disk (the *hot tier*) and moves files that have not been used for a long
+time to a slower, cheaper *cold tier*, typically a NAS at home (TrueNAS or
+anything else that speaks SFTP or S3). Nextcloud, its clients and its users keep
+seeing every file exactly where it was. Installing the app from the App Store,
+entering the NAS connection and choosing a policy is all an administrator has
+to do.
+
+### Non-goals (for 0.1)
+
+- Server-side encryption (`encryption` app) — refused, see §13.
+- Object-store primary storage (S3 as Nextcloud's main storage) — refused, there
+  is no local disk to tier from.
+- Clustered setups with several application servers sharing one data
+  directory.
+- Setting up network connectivity to the NAS (VPN, tunnel). The NAS must be
+  reachable from the Nextcloud server; nctier only needs host and credentials.
+- Group folders as a *tiering source*. Placeholders that end up in group folders
+  are still served correctly (§6), but the tiering job only picks files from
+  users' home folders in 0.1.
+
+---
+
+## 2. Safety principles
+
+Losing or corrupting data is the one failure this project must not have. Every
+design decision below is checked against these rules.
+
+| # | Rule |
+|---|---|
+| P1 | **A local copy is replaced only after the remote copy is proven correct and durable.** "Proven" means size and cryptographic hash verified *on the remote side*, and "durable" means re-verified after a settle period (§7.2). |
+| P2 | **Remote objects are immutable and written once.** Every upload goes to a fresh random key. Nothing ever overwrites an object, so a bug cannot corrupt data that other files depend on. |
+| P3 | **The local file system is the source of truth for references.** Every placeholder carries the identity of its remote object in a signed header. The database is an index that can be lost and rebuilt; it is never the only record of where data lives. |
+| P4 | **Deleting remote data requires positive evidence of non-use, collected twice, separated by a retention period**, followed by a remote trash period. Any doubt (incomplete scan, unreadable placeholder, missing object, store identity conflict) stops deletion entirely. |
+| P5 | **Fail closed.** When something is unclear — unreadable header, unreachable NAS, unexpected file change — the operation stops and leaves data as it was. A read that cannot be served correctly fails; it never returns wrong bytes. |
+| P6 | **Never change what Nextcloud and sync clients see.** Size, mtime, file id and ETag of a file are identical before and after tiering, recall and eviction. |
+| P7 | **Every step is crash-safe.** Each state transition is a single atomic file-system operation (`rename`) or is idempotent and recoverable. |
+| P8 | **Assume our own bookkeeping can be wrong.** Safety-critical decisions are re-verified against the file system and the remote store at the moment they are made. |
+
+---
+
+## 3. Architecture overview
+
+```
+                 Nextcloud 31 (PHP)                               NAS (TrueNAS, …)
+ ┌──────────────────────────────────────────────────────┐        ┌──────────────────┐
+ │ WebDAV / Web UI / apps / occ / cron                  │        │ <root>/          │
+ │        │                                             │        │   nctier.json    │
+ │        ▼                                             │        │   objects/ab/cd/ │
+ │  View / Node API                                     │  SFTP  │   tmp/           │
+ │        │                                             │  or S3 │   trash/         │
+ │        ▼                                             │◄──────►│   manifests/     │
+ │  storage wrappers (quota, trashbin, …)               │        └──────────────────┘
+ │        │                                             │
+ │        ▼                                             │
+ │  nctier TieringWrapper ── placeholder? ── yes ──► remote read stream
+ │        │ no                                          │
+ │        ▼                                             │
+ │  Local / Home storage ──► data directory (hot tier)  │
+ │                                                      │
+ │  background jobs: tier · recall · evict · sweep/GC · health · audit
+ └──────────────────────────────────────────────────────┘
+```
+
+Components:
+
+- **Placeholder** — the local stand-in for a cold file: same path, same size,
+  same mtime, a signed 4 KiB header pointing at the remote object, and a sparse
+  hole for the rest. See §4.
+- **Remote store** — SFTP, S3 or a local directory (e.g. an NFS mount), behind a
+  common interface. See §5.
+- **TieringWrapper** — a Nextcloud storage wrapper that detects placeholders on
+  content access and serves them from the remote store. See §6.
+- **Services and jobs** — tiering (hot → cold), recall (cold → cached), eviction
+  (cached → cold), sweep and garbage collection, audit, health. See §7–§10.
+
+Everything runs inside Nextcloud as an ordinary app. No root, no FUSE, no
+system services, no changes outside the data directory.
+
+---
+
+## 4. Placeholders
+
+### 4.1 Why placeholders, not virtual entries
+
+The alternative would be to delete the local file and let the wrapper pretend
+it still exists. That breaks as soon as the wrapper is not in the call path:
+`occ files:scan`, any code path that inspects the disk directly, or the app
+being disabled would see missing files and delete their file-cache entries —
+taking shares, tags, comments, favourites and version history with them.
+
+A placeholder is a real file with the original size and mtime. Nextcloud's
+scanner compares size and storage mtime; both are unchanged, so it keeps the
+file id and reuses the ETag (verified against `OC\Files\Cache\Scanner` in
+31.0.14). Sync clients see no change.
+
+### 4.2 Format (version 1)
+
+A placeholder is a regular file of exactly the original size *N*:
+
+```
+offset 0      4 KiB header block
+              ├─ magic: "\x00\xffNCTIER-PLACEHOLDER/1\n"          (23 bytes)
+              ├─ human-readable notice (ASCII, explains what this file is)
+              ├─ "--\n"
+              ├─ JSON line: {"v":1,"store":"<uuid>","key":"<32 hex>",
+              │              "size":N,"sha256":"…","md5":"…",
+              │              "mtime":M,"created":T}
+              ├─ "mac:" + hex(HMAC-SHA256(key, bytes[0 .. end of JSON line]))
+              └─ NUL padding up to 4096
+offset 4096   hole (sparse, no blocks allocated) up to N
+```
+
+- **Magic** starts with `\x00\xff`, so no text file ever matches by accident.
+- **Notice** tells anyone who opens the raw file (for example while the app is
+  disabled) that the content lives in cold storage and is safe.
+- **HMAC** is keyed with a value derived from Nextcloud's `secret`
+  (`config.php`). A user cannot forge a placeholder that points at somebody
+  else's object, and the key survives a database restore.
+- **Minimum size**: only files of at least 64 KiB are ever tiered, so a
+  placeholder always has room for its header and the probe in §4.3 can skip
+  all smaller files.
+- **Permissions and owner** are copied from the original file.
+
+### 4.3 Detection
+
+A file is a placeholder if and only if it is at least 64 KiB long and its first
+bytes are the magic. Detection happens on *content* access only (open for
+reading, `file_get_contents`, `hash`, `getLocalFile`, copy). For a normal file
+the extra cost is reading 23 bytes from a handle that is opened anyway.
+
+If the magic matches but the header does not parse, the HMAC is wrong or the
+sizes disagree, the file is treated as a **damaged placeholder**: reads fail,
+an administrator is notified, and garbage collection is suspended (P4, P5).
+
+Detection deliberately does not depend on the database, on sparseness or on
+file modes. A placeholder copied byte for byte by any code path (Nextcloud has
+several, see §6.3) is still recognised, and so is a placeholder restored from a
+backup.
+
+### 4.4 Creating and replacing placeholders
+
+A placeholder is never written in place. It is built as a temporary file in the
+same directory, named `.<name>.nctier-<random>.part`, then `fsync`ed, given the
+original mtime and permissions, and finally moved over the original with an
+atomic `rename()`. Nextcloud's scanner ignores `*.part` files. A crash leaves
+either the original or the complete placeholder, never a mixture. The same
+pattern is used in reverse to restore content (recall).
+
+---
+
+## 5. Remote stores
+
+### 5.1 Layout
+
+```
+<root>/nctier.json                    store marker
+<root>/objects/<k0k1>/<k2k3>/<key>    object data (key = 32 random hex chars)
+<root>/objects/…/<key>.meta.json      SFTP/local only: object metadata
+<root>/tmp/<key>.<random>.upload      SFTP/local only: uploads in progress
+<root>/trash/<yyyy-mm-dd>/<key>       soft-deleted objects (§9.4)
+<root>/manifests/<date>.jsonl.gz      daily path → object manifest (§10.4)
+<root>/instances/<instance>.json      heartbeat for clone detection (§9.6)
+```
+
+Keys are random, not content hashes. Content addressing would allow
+de-duplication but would also mean that two files can share one key that a
+faulty upload could overwrite (P2). Random keys make every object belong to
+exactly one upload.
+
+S3 stores object metadata as `x-amz-meta-*` headers on the object instead of a
+`.meta.json` file. For S3, `tmp/` is not needed: an object only becomes visible
+once its upload is complete.
+
+### 5.2 Store marker and identity
+
+`nctier.json` holds the format version, a random `storeId` and the Nextcloud
+`instanceid`. A store is only used if its marker matches the configuration. The
+store's root must be empty, or not yet exist, when it is initialised. nctier
+refuses to adopt a non-empty directory without a marker, so it never writes
+into somebody's existing photo share by mistake. Every placeholder records the
+`storeId`, so a placeholder can never be served from the wrong store.
+
+### 5.3 Verification
+
+| Store | During upload | After upload |
+|---|---|---|
+| S3 | every request carries `Content-MD5`; the server rejects corrupted bodies | `HEAD`: size equal, ETag equal to the expected MD5 or multipart ETag, and each part's ETag checked |
+| SFTP | SHA-256 computed over the bytes actually sent | remote size equal **and** SHA-256 computed on the NAS (`sha256sum`/`sha256` via SSH exec) — or, where exec is not allowed, the object is read back and hashed |
+| Local dir | SHA-256 over bytes sent, `fsync` | size and SHA-256 re-read |
+
+For SFTP, uploads are written to `tmp/` and renamed into `objects/` only after
+verification. The SFTP rename fails if the target exists, which enforces P2.
+
+### 5.4 Settle-then-commit
+
+A NAS acknowledges a write before the data is necessarily on disk (ZFS commits
+transaction groups every few seconds). If it lost power in that window while
+the local copy had already been replaced, the file would be gone. So an upload
+only makes a file CACHED (§7). The local file is replaced in a later run, after
+a settle period (default 15 minutes), and only after the remote object has been
+checked again: size, plus remote hash where the store supports it.
+
+### 5.5 Reads
+
+Placeholders are served through a seekable PHP stream that reads ranges from
+the remote store (S3 `Range` GET, chunked SFTP reads), so HTTP range requests
+and video seeking work. When a file is read sequentially from start to end, the
+stream hashes the data and holds back the final chunk until the SHA-256 matches
+the placeholder. A corrupted object therefore never reaches a client complete:
+the transfer aborts short of `Content-Length`.
+
+### 5.6 Connection details
+
+- **SFTP**: password or key authentication. The app can generate an RSA key
+  pair and show the public key to paste into the NAS user's `authorized_keys`.
+  The host key fingerprint is pinned on first use and must be confirmed by the
+  administrator; a changed host key stops all store access.
+- **S3**: endpoint, region, bucket, optional prefix, path-style addressing
+  (default on, needed for MinIO and most self-hosted servers), TLS verification
+  (default on; Nextcloud's trusted certificates are honoured). The SDK's
+  automatic CRC checksums are switched to "when required" because many
+  S3-compatible servers reject them.
+- **Local directory**: for a NAS mounted into the server (NFS/SMB). Marked as
+  advanced, because a hanging mount blocks PHP processes.
+
+Libraries: Nextcloud 31 bundles `aws/aws-sdk-php` 3.369 and
+`phpseclib/phpseclib` 2.0.48; nctier uses those, behind its own `RemoteStore`
+interface, so a future server upgrade only affects two adapter classes.
+
+---
+
+## 6. The storage wrapper
+
+### 6.1 Where it is applied
+
+The wrapper is registered from a `BeforeFileSystemSetupEvent` listener, the
+same mechanism `files_trashbin` uses, with a high priority so that it sits
+directly above the physical storage, below quota, trash bin and other
+wrappers. The app declares `<types><filesystem/></types>`, so it is loaded in
+every context that touches files: web, WebDAV, public links, cron and `occ`.
+
+It wraps every mount whose storage is backed by `OC\Files\Storage\Local`:
+user homes, the root storage (group folders live there), and external storages
+of type *Local*. Shared mounts are skipped (`getMountType() === 'shared'`),
+because they already reach the owner's wrapped storage, and so are storages
+that already contain the wrapper. Only home storages are tiering *sources*. All
+other wrapped storages only *serve* placeholders that arrive there through a
+move or copy.
+
+### 6.2 Intercepted operations
+
+Everything not listed passes through unchanged. In particular, all metadata
+operations (`stat`, `filesize`, `filemtime`, `getMetaData`,
+`getDirectoryContent`, `getETag`, `file_exists`, …) need no special handling,
+because the placeholder already has the right size and mtime.
+
+| Operation | Placeholder behaviour |
+|---|---|
+| `fopen(r)` | probe; if placeholder → seekable remote stream (§5.5); record access; queue a background recall if the policy allows |
+| `fopen(w, w+, x, x+)` | pass-through: the content is replaced, the placeholder disappears naturally |
+| `fopen(r+, a, a+, c, c+)` | probe; if placeholder → synchronous recall first (or fail if the NAS is offline), then pass through. A partial write must never land in a placeholder |
+| `file_get_contents` | probe; if placeholder → read the remote object completely, verify SHA-256 |
+| `hash` | probe; if placeholder → stored SHA-256/MD5, otherwise hash the remote stream |
+| `getLocalFile` | probe; if placeholder → synchronous recall and return the real path (or a verified temporary copy if the cache budget does not allow a recall) |
+| `copy` (same storage) | files: placeholder → *copy-on-write*: a new placeholder with the same header, no transfer. Directories: own recursion, so that nested placeholders are copied the same way (Nextcloud's generic recursion would make dense copies) |
+| `copyFromStorage` (as target) | when the source is Local-backed: same as `copy`, resolving the source's physical path the way `Local::copyFromStorage` does; otherwise pass-through (a stream copy that reads through the source wrapper) |
+| `rename`, `moveFromStorage`, `unlink`, `rmdir`, `touch`, `writeStream`, `file_put_contents` | pass-through. A rename moves the placeholder and its header together |
+
+### 6.3 Paths that bypass wrappers (verified in Nextcloud 31.0.14)
+
+| Path | What happens | Why it is safe |
+|---|---|---|
+| `Local::copyFromStorage` / `moveFromStorage` for Local-backed sources: raw `copy()` / `rename()` of the physical file | the header travels with the bytes | every Local-backed target is wrapped, so copies are caught in §6.2 before Local's raw path. Moves keep the placeholder intact |
+| `Local::rename` falling back to copy+unlink across file systems | dense (non-sparse) copy of the placeholder | still a valid placeholder; the sweep re-sparsifies it |
+| `Common::copy` recursing inside Local for directory copies | would make dense copies | wrapper implements directory copy itself (§6.2) |
+| versions: `View::copy` before overwrite, `moveFromStorage` on rollback | copy → copy-on-write placeholder in `files_versions`; rollback → rename | old content stays referenced by the version, restore works without transfer |
+| trash bin: `moveFromStorage` into `files_trashbin` | rename | the placeholder lives on in the trash; restore is a rename back |
+| `View::fopen` returns false | Nextcloud removes the cache entry only if the file is physically missing | a placeholder always exists physically, so an offline NAS never causes cache loss |
+
+### 6.4 Overhead on hot files
+
+Only content reads of files ≥ 64 KiB pay for the probe: reading 23 bytes from
+the handle that is being opened anyway, then a seek back. There are no
+database queries on the hot path. Access tracking (§8.1) uses Nextcloud's
+`BeforeNodeReadEvent` and writes at most once per file per day.
+
+---
+
+## 7. Lifecycle
+
+Three states, three transitions:
+
+```
+          upload + verify                 evict (settled, unchanged,
+   HOT ───────────────────────► CACHED ──── re-verified) ───────────► COLD
+    ▲                            │  ▲                                  │
+    │  local content changed     │  │        recall (download, verify) │
+    └────────────────────────────┘  └──────────────────────────────────┘
+```
+
+- **HOT** — a normal local file without a remote copy. No index row.
+- **CACHED** — the local file holds the full content *and* a verified,
+  identical remote copy exists. Index row with the object and a snapshot of the
+  local `stat`.
+- **COLD** — the local file is a placeholder. Index row with the object.
+
+Tiering a file means uploading it (HOT → CACHED) and, once the upload has
+settled, evicting it (CACHED → COLD). A file read back from the NAS becomes
+CACHED again, and is later evicted with no upload at all, because its remote
+copy is still valid. So "commit after upload" and "evict after recall" are the
+same code path, with the same checks.
+
+A CACHED file that is modified simply becomes HOT. Eviction detects the change
+(size, mtime, SHA-256), so writes to cached files need no interception.
+
+### 7.1 Upload (HOT → CACHED)
+
+For each candidate (§8):
+
+1. Resolve the file through the user's file system. Skip it unless it is a
+   regular file (not a symlink, link count 1) whose size and mtime match the
+   file cache.
+2. Skip it if it is already a placeholder (the index is repaired instead).
+3. Optionally make sure previews exist (§8.3), so the gallery keeps working
+   while the NAS is offline.
+4. Insert an object row (state *uploading*) with a fresh random key.
+5. Record the file's `stat` (inode, size, mtime, ctime). Stream the file to
+   the store while computing SHA-256 and MD5. S3 uploads carry `Content-MD5`
+   per part.
+6. Verify remotely (§5.3). On failure, delete the object (it is unique and
+   unreferenced) and move on.
+7. `stat` the file again: if it changed during the upload, delete the object
+   and move on.
+8. Mark the object *present* (`verified_at`, `last_ref_at` = now). Write the
+   index row: CACHED, object, `stat` snapshot, `cached_at = now`.
+
+### 7.2 Eviction (CACHED → COLD)
+
+Eligible when the object has settled (`verified_at` older than the settle
+period, §5.4) and either the file is cold by policy (§8.2), or it was not read
+for the cache TTL, or the cache is over budget (least recently used first).
+
+1. Re-verify the object remotely: size, plus remote hash where available. If
+   it is missing or wrong, the file goes back to HOT and an administrator is
+   alerted.
+2. Take Nextcloud's **shared** lock on the file, which blocks writers.
+3. `stat` the file. It must equal the snapshot, otherwise the file changed:
+   back to HOT. Then re-hash it: the SHA-256 must equal the object's,
+   otherwise back to HOT.
+4. Build the placeholder temp file (§4.4), `fsync` it, read its header back
+   and verify it.
+5. Upgrade to the **exclusive** lock. If that fails, the file is in use, so
+   skip it this time.
+6. `stat` once more, keep a read handle on the original, then `rename()` the
+   placeholder into place. Afterwards `fstat` the old handle: if size or mtime
+   changed after all (a writer that bypassed locking), restore the original
+   from the handle and abort.
+7. Index row → COLD, write the log entry, release the lock.
+
+| Crash after step | State left behind | Recovery |
+|---|---|---|
+| 1–5 | original intact, maybe a stale `.part` | retried next run; `.part` cleaned after 24 h |
+| 6 (rename done) | placeholder in place, index still says CACHED | eviction and sweep re-index from the header |
+| upload, before step 8 | object *uploading*, never referenced | deleted by housekeeping after 24 h |
+
+### 7.3 Recall (COLD → CACHED)
+
+Triggered by a read (queued, background) or synchronously for `r+`/`a` opens and
+`getLocalFile`.
+
+1. Check free space: N plus the configured minimum must be available. Check
+   the cache budget.
+2. Download into a temp file in the same directory, hashing as it goes.
+   Verify SHA-256 and size against the header. On mismatch: alert, mark the
+   object suspect, abort.
+3. Give the temp file the placeholder's current mtime and permissions, then
+   `fsync`.
+4. Take the exclusive lock. Re-read the placeholder: same object key, same
+   `stat` as before the download. Otherwise abort.
+5. `rename()` the temp file over the placeholder. Index → CACHED with a fresh
+   `stat` snapshot.
+
+---
+
+## 8. Policy
+
+### 8.1 Access tracking
+
+Nextcloud does not record when a file was last read, so nctier does. A
+listener on `BeforeNodeReadEvent` stores the last access per file id. It
+ignores CLI and cron contexts, so background scanners never keep files hot, and
+it writes at most once per file per day (throttled through the distributed
+cache). For files without a recorded access, the last access is
+`max(mtime, upload time, filesystem atime if enabled)`.
+
+### 8.2 Candidates
+
+A file is a candidate when all of these hold:
+
+- it lives in a user's home under `files/`
+- its MIME type matches the configured list (default: `image/*`, `video/*`)
+- it is at least the minimum size (default 1 MiB, never below 64 KiB)
+- it was last accessed, and last modified, more than *min age* ago (default 60
+  days)
+- it is not excluded by user, group or path rules
+
+The selection is a paginated query on the file cache, using its
+storage/mimepart and size indexes.
+
+### 8.3 Previews before tiering
+
+Optionally (default on) the tiering job asks Nextcloud for the configured
+preview sizes (default 256 px square and 1024 px) while the file is still
+local. Nextcloud derives other sizes from its stored maximum preview without
+touching the original, so browsing photo libraries keeps working while the NAS
+is offline.
+
+### 8.4 Modes and limits
+
+- `off` → `dry-run` → `active`. A dry run reports what would move: counts and
+  bytes per user and type, plus the largest files. New installations start
+  `off`.
+- Time window (default 01:00–07:00), upload and download bandwidth limits,
+  maximum bytes per run.
+- Recall on access (default on), cache budget (default 20 GiB), cache TTL
+  (default 30 days), minimum free local space (default 10 GiB).
+
+---
+
+## 9. References and garbage collection
+
+### 9.1 What counts as a reference
+
+An object is referenced if any of these holds:
+
+- a placeholder anywhere in the data directory, or in a Local external storage,
+  names it
+- a CACHED index row names it
+- its `last_ref_at` is recent
+
+Placeholders are the authority (P3). Index rows only add references, they
+never remove any.
+
+### 9.2 Sweep
+
+A sweep walks every location where placeholders can exist:
+
+- the whole data directory, except `appdata_*`
+- user homes outside the data directory (custom home paths)
+- all Local external storage roots
+
+For each file of at least 64 KiB, it reads the first bytes and parses any
+placeholder header. Objects it finds get `last_seen_sweep = sweep id`. The
+sweep also re-indexes placeholders the index does not know about, inserting
+missing object rows (needed after a database restore) and removing stale index
+rows.
+
+A sweep is **complete** only if every root was walked without errors and no
+damaged placeholder was found. Otherwise it is incomplete, and incomplete
+sweeps never lead to deletions. When `localstorage.allowsymlinks` is enabled,
+the sweep follows symlinks with loop protection.
+
+### 9.3 Deletion rule
+
+After a complete sweep *S*, an object is moved to remote trash only if all of
+these hold:
+
+1. a previous complete sweep already found it unreferenced, at least
+   *retention* (default 30 days) before *S* started
+2. *S* did not see it either
+3. there are no CACHED rows for it
+4. `last_ref_at` is older than the first unreferenced sighting
+5. GC is not suspended (see below)
+
+The transition is a conditional database update (`present → trashing` only if
+the conditions still hold). Every operation that creates a reference — a
+copy-on-write, or re-indexing — bumps `last_ref_at` with a conditional update
+on the same row, so the two cannot interleave.
+
+GC is suspended by any of these: an incomplete last sweep, an unresolved audit
+finding, a damaged placeholder, a store marker mismatch, an instance identity
+conflict (§9.6), or the administrator's "never delete" setting.
+
+### 9.4 Remote trash
+
+"Deleting" an object moves it to `trash/<date>/`: a rename on SFTP and local
+stores, a server-side copy plus delete on S3. Objects are purged after the
+remote trash period (default 30 days). If a sweep ever finds a placeholder for
+a trashed object, the object is restored automatically and the administrator is
+alerted.
+
+### 9.5 Audit
+
+Weekly, and on demand, the audit lists the store and compares it with the
+database. A referenced object that is missing or has the wrong size is
+critical: GC is suspended, tiering pauses and administrators are notified.
+Objects on the store that the database does not know are reported, never
+deleted.
+
+### 9.6 Clone protection
+
+A copy of a production instance (for staging, say) has the same database,
+`instanceid` and `storeId`. Its garbage collector would happily delete objects
+that production still needs. Every run therefore writes a heartbeat with a
+random per-run nonce to `instances/<instanceid>.json`, and each instance keeps
+the nonces it wrote. Before deleting anything, GC reads the heartbeat. A nonce
+it did not write means another instance is using the store under the same
+identity: GC suspends and administrators are notified. A *read-only* store
+setting is provided for intentional clones.
+
+---
+
+## 10. Operations
+
+### 10.1 NAS offline
+
+| Action | Behaviour |
+|---|---|
+| browse, previews of tiered photos | works (previews are local) |
+| upload, edit, delete | works (always local) |
+| open or download a cold file | fails cleanly with 503 (retryable); never wrong bytes |
+| tiering, recall, eviction, GC | pause |
+
+A circuit breaker in the distributed cache makes requests fail fast instead of
+each waiting for a TCP timeout. Health checks run every 5 minutes; when the
+store is offline for longer than a threshold, administrators are notified.
+
+### 10.2 Background jobs
+
+| Job | Interval | Work |
+|---|---|---|
+| Tier | 15 min (inside window) | uploads (HOT → CACHED), within budgets |
+| Evict | 15 min | settled uploads, cache TTL and budget (CACHED → COLD) |
+| Recall | 5 min | drain the recall queue |
+| Sweep | weekly (checked daily) | sweep → GC → trash purge → audit |
+| Health | 5 min | store reachability, marker, disk space, alerts |
+| Housekeeping | daily | manifest, stale temp files, orphaned uploads, log pruning |
+
+All heavy jobs hold a database lease, so overlapping cron runs or background
+workers never run the same job twice. Nextcloud must use system cron.
+
+### 10.3 Commands
+
+`occ nctier:status`, `nctier:store:configure`, `nctier:store:test`,
+`nctier:store:init`, `nctier:tier [--dry-run]`, `nctier:recall <path>|--all`,
+`nctier:evict`, `nctier:sweep [--gc]`, `nctier:audit`,
+`nctier:inspect <path>`, `nctier:verify <path>`, `nctier:manifest`.
+
+### 10.4 Disaster recovery
+
+- **Database lost or restored from an older backup** — placeholders carry
+  their object identity; `occ nctier:sweep` rebuilds the index and the object
+  table.
+- **Server lost completely** — the store keeps a daily manifest (path, user,
+  size, mtime, SHA-256, object key). `tools/nctier-restore.py` rebuilds a
+  folder tree from a store directory and a manifest. It runs directly on the
+  NAS for SFTP and local stores and needs no Nextcloud.
+- **Accidental deletion** — data stays on the NAS for retention plus the
+  remote trash period. ZFS snapshots of the NAS dataset are strongly
+  recommended as an additional, independent safety net.
+
+Backups of the Nextcloud server contain placeholders, not cold content. The
+NAS dataset is part of the backup scope.
+
+### 10.5 Removing the app
+
+`occ nctier:recall --all` brings every file back (with a free-space check).
+Only then can the app be disabled safely. If the app is disabled while
+placeholders exist, no data is lost, but cold files cannot be opened (they
+show the placeholder notice) until the app is enabled again. Nextcloud
+disables apps that are incompatible with a new server version, so nctier must
+be updated before Nextcloud. The documentation and the admin page say so
+prominently.
+
+---
+
+## 11. Data model
+
+| Table | Key | Purpose |
+|---|---|---|
+| `nctier_objects` | id; unique (store_id, object_key) | every remote object: size, hashes, state (uploading/present/trashing/trashed/deleted/missing), created/verified/last_ref/trashed timestamps, last_seen_sweep, unreferenced_since |
+| `nctier_files` | fileid | index of local files with tiering state (cached/cold), object id, local stat snapshot, timestamps |
+| `nctier_access` | fileid | last recorded access |
+| `nctier_queue` | fileid | recall requests |
+| `nctier_runs` | id | job runs and sweeps: kind, status, timestamps, stats, nonce |
+| `nctier_log` | id | audit trail of state transitions (pruned after N days) |
+| `nctier_leases` | name | mutual exclusion for jobs |
+
+Settings live in app config. Store credentials are encrypted with Nextcloud's
+`ICrypto` and flagged as sensitive.
+
+---
+
+## 12. Configuration reference
+
+| Setting | Default | Notes |
+|---|---|---|
+| store type and connection | — | SFTP, S3 or local directory |
+| mode | `off` | `off` / `dry-run` / `active` |
+| MIME types | `image/*`, `video/*` | patterns or exact types |
+| minimum size | 1 MiB | never below 64 KiB |
+| minimum age | 60 days | since last access and last modification |
+| exclusions | none | users, groups, path patterns |
+| previews before tiering | on | sizes 256 (crop), 1024 |
+| time window | 01:00–07:00 | empty = always |
+| bandwidth up / down | unlimited | KiB/s |
+| max bytes per run | 50 GiB | |
+| settle period | 15 min | |
+| recall on access | on | |
+| cache budget / TTL | 20 GiB / 30 days | |
+| minimum free local space | 10 GiB | recalls stop below |
+| GC retention | 30 days | |
+| remote trash period | 30 days | |
+| never delete | off | disables GC entirely |
+| read-only store | off | for intentional clones |
+| SFTP verification | auto | remote hash if exec works, else read-back |
+
+---
+
+## 13. Interplay with Nextcloud features
+
+| Feature | Behaviour |
+|---|---|
+| Sync clients | no ETag changes, no re-downloads; reading a cold file is just slower |
+| Shares, public links | served through the owner's wrapped storage |
+| Versions | copy-on-write: old content stays referenced, restore without transfer |
+| Trash bin | placeholders move into and out of the trash; space on the NAS is released after trash expiry, retention and remote trash |
+| Quota | unchanged: quotas count logical size |
+| Previews | generated before tiering; served locally |
+| Photos / Memories / Recognize / full-text search | anything that reads all originals in the background recalls them; run those indexers before enabling tiering, or exclude the files. Background reads are not counted as access |
+| Antivirus | files are scanned on upload while hot |
+| Server-side encryption | not supported, tiering refuses to start. Disable tiering and recall everything before enabling encryption |
+| End-to-end encryption | works: encrypted files are opaque blobs, excluded by default MIME filter |
+| Group folders | served correctly; not a tiering source in 0.1 |
+| External storages (non-Local) | not touched |
+| Object storage as primary | not supported |
+
+---
+
+## 14. Failure modes
+
+| Failure | Outcome |
+|---|---|
+| NAS power loss right after upload | the settle period and re-verification catch it before the local copy is replaced |
+| upload corrupted in transit | the remote hash or `Content-MD5` rejects it |
+| file modified during upload | the stat or hash comparison under lock aborts the commit |
+| writer bypassing Nextcloud locks during commit | the post-rename `fstat` detects it and restores from the open handle |
+| crash anywhere | atomic renames plus idempotent jobs; the sweep re-indexes |
+| database restored or lost | placeholders are self-describing; the sweep rebuilds |
+| app disabled | the placeholder notice is shown instead of content; no data loss; versions keep references |
+| NAS object deleted externally | the audit detects it: GC suspended, alert |
+| wrong or foreign store configured | marker mismatch: store refused |
+| instance cloned | heartbeat nonce conflict: GC suspended |
+| bug in reference tracking | two sweeps, retention, remote trash, plus NAS snapshots |
+| local file system without sparse-file support | self-test refuses tiering (placeholders would use full space) |
+
+---
+
+## 15. Testing
+
+Data safety is only as good as its tests. Four layers:
+
+1. **Unit tests** (PHPUnit, no Nextcloud): placeholder codec and HMAC, stream
+   wrappers (seek, ranges, hash hold-back), GC rules, policy, settle logic.
+   PHP 8.1–8.4.
+2. **Integration tests** (PHPUnit inside a real Nextcloud 31 container): every
+   row of §6.2 and §6.3 against real storages — versions, trash, shares,
+   rename/copy/move, `files:scan`, DAV size checks — using a local-directory
+   store.
+3. **Fault injection**: named fault points in every multi-step operation
+   (`tier.before_rename`, `recall.after_download`, …). Tests crash the
+   operation at each point and assert that recovery converges with no data
+   loss.
+4. **End-to-end tests** (Docker Compose: Nextcloud 31, MariaDB/PostgreSQL,
+   Redis, MinIO, two SFTP servers — one with shell access, one SFTP-only):
+   WebDAV uploads and downloads with hash comparison, NAS offline (stopped and
+   network-partitioned), previews and uploads while offline, recall, GC with
+   short retention, database restore, app disable and re-enable.
+
+A **model-based randomised test** runs random sequences of create, overwrite,
+append, rename, copy, delete, restore, version restore, tier, recall, evict,
+sweep, GC and store offline/online. After every step it checks these
+invariants:
+
+- every file reads back exactly the expected bytes, or fails cleanly while
+  offline
+- every placeholder's object exists
+- no referenced object is ever trashed
+- file ids, sizes, mtimes and ETags are unchanged by tiering operations
+
+CI runs unit tests and linting on every push, and the integration and
+end-to-end suites on every push to `main` and nightly.
+
+---
+
+## 16. Roadmap after 0.1
+
+- group folders as a tiering source
+- resumable uploads for very large files
+- several stores, and migration between stores
+- WebDAV and SMB stores
+- optional client-side encryption of objects
+- per-user opt-in/opt-out in personal settings
+- re-sparsifying dense placeholders

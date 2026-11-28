@@ -1,0 +1,98 @@
+# nctier — hot/cold storage tiering for Nextcloud
+
+nctier keeps the files your users work with on the Nextcloud server's fast
+local disk and moves files nobody has opened for a long time to cheaper
+storage, typically a NAS at home reachable via **SFTP** or **S3**.
+
+Nextcloud, its apps and every sync client keep seeing each file exactly where
+it was: same name, size, modification time, file id, ETag and shares. Opening
+a cold file streams it from the NAS and keeps a local copy for a while.
+
+> **Status: early development.** The core works and is tested against a real
+> Nextcloud 31, but nctier is not ready for production data yet. Do not point
+> it at files you do not have a backup of.
+
+## Why
+
+A small VPS has fast but expensive storage, while a NAS at home has cheap
+terabytes behind a slow uplink. Most of a photo library is rarely opened. nctier
+lets the VPS hold what is used and the NAS hold the rest, without changing how
+anybody uses Nextcloud.
+
+## How it works
+
+A tiered file is replaced by a **placeholder**: a sparse file with the
+original size and mtime and a signed 4 KiB header naming the remote object.
+A storage wrapper recognises placeholders when content is read and serves them
+from the NAS. Everything that only looks at metadata, including
+`occ files:scan`, sees an unchanged file.
+
+| | |
+|---|---|
+| Uploads | always go to local disk, also while the NAS is offline |
+| Previews | generated before a file is tiered and kept locally, so photo libraries stay browsable while the NAS is offline |
+| Opening a cold file | streamed from the NAS (range requests work), then kept locally for a while |
+| NAS offline | cold files fail with a retryable error (HTTP 503), never with wrong data |
+
+The full design, including every safety argument, is in
+[docs/design.md](docs/design.md).
+
+## Data safety
+
+Losing or corrupting data is the one thing nctier must never do:
+
+- A local file is replaced only after its remote copy has been verified on the
+  NAS (SHA-256 computed on the server, or `Content-MD5` and ETag for S3) and
+  verified *again* after a settle period, in case the NAS lost recent writes.
+- Remote objects are written once under a random key and never overwritten.
+- Every replacement is a single atomic `rename()` under Nextcloud's file
+  locks, followed by a check that no writer slipped in.
+- Placeholders identify their object themselves, so a lost or restored
+  database is recoverable.
+- Nothing is deleted from the NAS until two complete scans, separated by a
+  retention period, found no reference to it. Even then it goes to a remote
+  trash first.
+
+## Requirements
+
+- Nextcloud 31 with a local data directory (not object storage as primary
+  storage), on Linux with a file system that supports sparse files (ext4, XFS,
+  Btrfs, ZFS)
+- server-side encryption disabled
+- background jobs via system cron
+- a NAS reachable from the server (for example through WireGuard, Tailscale or
+  Netbird) with one of:
+  - **SFTP** — recommended for TrueNAS. A user with shell access lets nctier
+    verify uploads with `sha256sum` on the NAS instead of reading them back.
+  - **S3** — any S3-compatible server (Garage, RustFS, SeaweedFS, Ceph, AWS).
+  - a **local directory**, for example an NFS mount of the NAS.
+
+Protect the NAS dataset with snapshots (ZFS on TrueNAS). They are an
+independent safety net, and the cold files live only there.
+
+## Trying it
+
+nctier is not in the App Store yet. To try it from source in the development
+environment (Docker):
+
+```bash
+dev/setup.sh                       # Nextcloud 31 on http://localhost:8080
+dev/occ nctier:store:configure --type=sftp --host=… --user=… --password=… --root=nctier
+dev/occ nctier:store:test          # shows the host key fingerprint to confirm
+dev/occ nctier:store:configure --keep --host-key='SHA256:…'
+dev/occ nctier:store:init
+dev/occ config:app:set nctier mode --value=dry-run
+dev/occ nctier:tier --dry-run      # what would be tiered
+```
+
+## Development
+
+```bash
+dev/setup.sh                 # start Nextcloud 31, database, Redis and test NAS servers
+dev/test-unit.sh             # unit tests (no Nextcloud needed)
+dev/test-integration.sh      # integration tests inside Nextcloud
+```
+
+## License
+
+AGPL-3.0-or-later. See [LICENSE](LICENSE).

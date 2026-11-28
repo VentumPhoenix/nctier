@@ -1,0 +1,23 @@
+# Local-only material (previous bash prototype, editor/agent settings)
+/legacy/
+/.claude/
+/.vscode/
+/.idea/
+
+# Dependencies and build output
+/vendor/
+/vendor-bin/*/vendor/
+/node_modules/
+/build/
+
+# Test and tool caches
+/.phpunit.cache/
+/.phpunit.result.cache
+/.php-cs-fixer.cache
+/tests/.results/
+/dev/.env
+/dev/data/
+
+# OS cruft
+.DS_Store
+Thumbs.db

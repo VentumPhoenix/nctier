@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SPDX-FileCopyrightText: 2026 VentumPhoenix
+  SPDX-License-Identifier: AGPL-3.0-or-later
+
+  Runs inside a Nextcloud 31 installation (see dev/test-integration.sh).
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+		 xsi:noNamespaceSchemaLocation="../vendor/phpunit/phpunit/phpunit.xsd"
+		 bootstrap="bootstrap.integration.php"
+		 colors="true"
+		 cacheDirectory="/tmp/nctier-phpunit-cache"
+		 failOnWarning="true"
+		 failOnRisky="true"
+		 processIsolation="false">
+	<testsuites>
+		<testsuite name="integration">
+			<directory>Integration</directory>
+		</testsuite>
+	</testsuites>
+</phpunit>

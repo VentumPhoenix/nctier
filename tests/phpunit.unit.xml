@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SPDX-FileCopyrightText: 2026 VentumPhoenix
+  SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+		 xsi:noNamespaceSchemaLocation="../vendor/phpunit/phpunit/phpunit.xsd"
+		 bootstrap="bootstrap.unit.php"
+		 colors="true"
+		 cacheDirectory="../.phpunit.cache"
+		 failOnWarning="true"
+		 failOnRisky="true"
+		 beStrictAboutOutputDuringTests="true">
+	<testsuites>
+		<testsuite name="unit">
+			<directory>Unit</directory>
+		</testsuite>
+	</testsuites>
+	<source>
+		<include>
+			<directory>../lib</directory>
+		</include>
+	</source>
+</phpunit>

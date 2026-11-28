@@ -1,0 +1,231 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 VentumPhoenix
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\NcTier\Service;
+
+use OCA\NcTier\Db\AccessRepository;
+use OCA\NcTier\Db\FileIndex;
+use OCA\NcTier\Db\FileRow;
+use OCA\NcTier\Db\FileState;
+use OCA\NcTier\Store\RemoteStore;
+use OCA\NcTier\Stream\Throttle;
+use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\IConfig;
+use Psr\Log\LoggerInterface;
+
+/**
+ * Runs the tiering pipeline: uploads (HOT → CACHED) and evictions
+ * (CACHED → COLD), each under its own lease and within its budgets.
+ */
+class TieringRunner {
+	private const LEASE_TTL = 3600;
+	private const PAGE = 200;
+
+	public function __construct(
+		private readonly Settings $settings,
+		private readonly StoreProvider $stores,
+		private readonly StoreIdentity $identity,
+		private readonly CandidateFinder $candidates,
+		private readonly FileResolver $resolver,
+		private readonly UploadService $uploads,
+		private readonly EvictionService $evictions,
+		private readonly FileIndex $index,
+		private readonly AccessRepository $access,
+		private readonly JobLock $locks,
+		private readonly ITimeFactory $time,
+		private readonly IConfig $config,
+		private readonly LoggerInterface $logger,
+	) {
+	}
+
+	public function runUploads(RunOptions $options): RunReport {
+		$dryRun = $options->dryRun || $this->settings->mode() === Settings::MODE_DRY_RUN;
+		$gate = $this->gate($options, $dryRun);
+		if ($gate !== null) {
+			return RunReport::notRun($gate);
+		}
+		if (!$this->locks->acquire('tier', self::LEASE_TTL)) {
+			return RunReport::notRun('another tiering run is active');
+		}
+		$report = new RunReport();
+		try {
+			[$store, $storeId] = $dryRun ? [null, ''] : $this->openStore();
+			$throttle = new Throttle($this->settings->uploadLimitBytesPerSecond());
+			$maxBytes = $options->maxBytes ?? $this->settings->maxBytesPerRun();
+			$minSize = $this->settings->minSizeBytes();
+			$previews = $this->settings->previewsBeforeTiering();
+			$processed = 0;
+
+			foreach ($this->candidates->users($options->user) as $uid => $storageId) {
+				$after = 0;
+				while (true) {
+					$page = $this->candidates->page($storageId, $this->time->getTime(), $after, self::PAGE);
+					if ($page === []) {
+						break;
+					}
+					foreach ($page as $candidate) {
+						$after = $candidate['fileid'];
+						if ($options->maxFiles !== null && $processed >= $options->maxFiles) {
+							return $report;
+						}
+						if (!$dryRun && $report->bytes + $candidate['size'] > $maxBytes) {
+							$options->say('Byte budget for this run reached.');
+							return $report;
+						}
+						$file = $this->resolver->resolve($candidate['fileid']);
+						if ($file === null) {
+							continue;
+						}
+						if ($this->candidates->recentlyAccessedOnDisk($file->physicalPath(), $this->time->getTime())) {
+							continue;
+						}
+						$processed++;
+						if ($dryRun) {
+							$report->addCandidate($uid . '/' . $candidate['path'], $candidate['size']);
+							continue;
+						}
+						$outcome = $this->safely(fn (): Outcome => $this->uploads->upload($file, $store, $storeId, $throttle, $previews, $minSize), $candidate['path']);
+						$report->count($outcome);
+						$options->say(sprintf('upload %s/%s: %s', $uid, $candidate['path'], $outcome));
+						$this->locks->renew('tier', self::LEASE_TTL);
+					}
+				}
+			}
+		} finally {
+			$this->locks->release('tier');
+		}
+		return $report;
+	}
+
+	public function runEvictions(RunOptions $options): RunReport {
+		if ($options->dryRun) {
+			return RunReport::notRun('evictions have no dry run');
+		}
+		$gate = $this->gate($options, false);
+		if ($gate !== null) {
+			return RunReport::notRun($gate);
+		}
+		if (!$this->locks->acquire('evict', self::LEASE_TTL)) {
+			return RunReport::notRun('another eviction run is active');
+		}
+		$report = new RunReport();
+		try {
+			[$store, $storeId] = $this->openStore();
+			$settle = $this->settings->settleSeconds();
+			$deep = $store->capabilities()->remoteHash;
+			$now = $this->time->getTime();
+			$overBudget = $this->cachedBytes() - $this->settings->cacheBudgetBytes();
+			$processed = 0;
+			$after = 0;
+			while (true) {
+				$rows = $this->index->findSettledCached($now - $settle, self::PAGE, $after);
+				if ($rows === []) {
+					break;
+				}
+				foreach ($rows as $row) {
+					$after = $row->fileId;
+					if ($options->maxFiles !== null && $processed >= $options->maxFiles) {
+						return $report;
+					}
+					if (!$this->isEvictable($row, $now) && $overBudget <= 0) {
+						continue;
+					}
+					$processed++;
+					$outcome = $this->safely(fn (): Outcome => $this->evictions->evict($row, $store, $storeId, $settle, $deep), 'file ' . $row->fileId);
+					$report->count($outcome);
+					if ($outcome->isDone()) {
+						$overBudget -= $row->localSize;
+					}
+					$options->say(sprintf('evict file %d: %s', $row->fileId, $outcome));
+					$this->locks->renew('evict', self::LEASE_TTL);
+				}
+			}
+		} finally {
+			$this->locks->release('evict');
+		}
+		return $report;
+	}
+
+	/**
+	 * Uploaded files are evicted once settled unless a user read them since;
+	 * recalled files after the cache TTL since their last read.
+	 */
+	private function isEvictable(FileRow $row, int $now): bool {
+		$lastAccess = $this->access->lastAccess($row->fileId);
+		if ($row->cachedAt === null) {
+			return $lastAccess === null || $now - $lastAccess >= $this->settings->minAgeDays() * 86400;
+		}
+		$lastUse = max($lastAccess ?? 0, $row->cachedAt);
+		return $now - $lastUse >= $this->settings->cacheTtlDays() * 86400;
+	}
+
+	private function cachedBytes(): int {
+		return $this->index->statistics()[FileState::name(FileState::CACHED)]['bytes'] ?? 0;
+	}
+
+	/**
+	 * @return array{0: RemoteStore, 1: string}
+	 */
+	private function openStore(): array {
+		$store = $this->stores->store();
+		$store->ping();
+		$storeId = $this->identity->assertMatches($store);
+		if ($this->settings->readOnlyStore()) {
+			throw new \RuntimeException('The store is configured read-only');
+		}
+		return [$store, $storeId];
+	}
+
+	private function gate(RunOptions $options, bool $dryRun): ?string {
+		if ($options->force) {
+			return null;
+		}
+		$mode = $this->settings->mode();
+		if ($mode === Settings::MODE_OFF) {
+			return 'tiering is switched off';
+		}
+		if (!$dryRun && $mode !== Settings::MODE_ACTIVE) {
+			return 'tiering is in dry-run mode';
+		}
+		if ($this->config->getAppValue('core', 'encryption_enabled', 'no') === 'yes') {
+			return 'server-side encryption is enabled, which nctier does not support';
+		}
+		if (!$this->inWindow()) {
+			return 'outside the configured time window';
+		}
+		return null;
+	}
+
+	private function inWindow(): bool {
+		$start = $this->settings->windowStart();
+		$end = $this->settings->windowEnd();
+		if ($start === '' || $end === '' || $start === $end) {
+			return true;
+		}
+		$timezone = $this->config->getSystemValueString('default_timezone', 'UTC');
+		try {
+			$now = (new \DateTimeImmutable('@' . $this->time->getTime()))->setTimezone(new \DateTimeZone($timezone))->format('H:i');
+		} catch (\Exception) {
+			$now = gmdate('H:i', $this->time->getTime());
+		}
+		return $start < $end ? ($now >= $start && $now < $end) : ($now >= $start || $now < $end);
+	}
+
+	/**
+	 * @param callable(): Outcome $operation
+	 */
+	private function safely(callable $operation, string $what): Outcome {
+		try {
+			return $operation();
+		} catch (\Throwable $e) {
+			$this->logger->error('Tiering operation failed for {what}', ['app' => 'nctier', 'what' => $what, 'exception' => $e]);
+			return Outcome::failed($e->getMessage());
+		}
+	}
+}

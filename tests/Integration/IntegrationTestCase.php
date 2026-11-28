@@ -1,0 +1,204 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 VentumPhoenix
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\NcTier\Tests\Integration;
+
+use OCA\NcTier\Placeholder\Placeholder;
+use OCA\NcTier\Service\PlaceholderProvider;
+use OCA\NcTier\Service\RunOptions;
+use OCA\NcTier\Service\Settings;
+use OCA\NcTier\Service\StoreIdentity;
+use OCA\NcTier\Service\StoreProvider;
+use OCA\NcTier\Service\TieringRunner;
+use OCA\NcTier\Storage\TieringWrapper;
+use OCA\NcTier\Store\StoreConfig;
+use OCP\DB\QueryBuilder\IQueryBuilder;
+use OCP\Files\File;
+use OCP\Files\Folder;
+use OCP\Files\IRootFolder;
+use OCP\IDBConnection;
+use OCP\IUserManager;
+use OCP\Server;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Base class for tests against a real Nextcloud instance. Every test gets
+ * fresh users and a fresh local-directory store under /srv/nas.
+ */
+abstract class IntegrationTestCase extends TestCase {
+	protected const SETTINGS = [
+		'mode' => 'active',
+		'mimetypes' => 'image/*,video/*',
+		'min_size_kib' => '64',
+		'min_age_days' => '1',
+		'settle_seconds' => '0',
+		'window_start' => '',
+		'window_end' => '',
+		'previews_before_tiering' => 'no',
+		'use_fs_atime' => 'no',
+		'min_free_mib' => '0',
+		'fault_points' => '',
+	];
+
+	protected Settings $settings;
+	protected StoreProvider $stores;
+	protected string $storeDir;
+	/** @var list<string> */
+	private array $users = [];
+
+	protected function setUp(): void {
+		parent::setUp();
+		$this->settings = Server::get(Settings::class);
+		$this->stores = Server::get(StoreProvider::class);
+		foreach (self::SETTINGS as $key => $value) {
+			$this->settings->set($key, $value);
+		}
+		$this->storeDir = '/srv/nas/it-' . bin2hex(random_bytes(5));
+		$this->useLocalStore($this->storeDir);
+		$this->stores->markUp();
+	}
+
+	protected function tearDown(): void {
+		$this->settings->set('fault_points', '');
+		$this->stores->markUp();
+		foreach ($this->users as $uid) {
+			Server::get(IUserManager::class)->get($uid)?->delete();
+		}
+		$this->users = [];
+		self::removeTree($this->storeDir);
+		parent::tearDown();
+	}
+
+	protected function useLocalStore(string $dir): void {
+		if (!is_dir($dir)) {
+			mkdir($dir, 0770, true);
+		}
+		$this->stores->saveConfig(new StoreConfig('local', ['path' => $dir]));
+		$this->settings->setStoreId(null);
+		Server::get(StoreIdentity::class)->initialize($this->stores->store());
+	}
+
+	protected function createUser(): string {
+		$uid = 'nct' . bin2hex(random_bytes(4));
+		Server::get(IUserManager::class)->createUser($uid, 'Pw-' . bin2hex(random_bytes(12)) . '-x9!');
+		$this->users[] = $uid;
+		return $uid;
+	}
+
+	protected function userFolder(string $uid): Folder {
+		return Server::get(IRootFolder::class)->getUserFolder($uid);
+	}
+
+	protected function writeFile(string $uid, string $path, string $content): File {
+		$folder = $this->userFolder($uid);
+		$dir = dirname($path);
+		if ($dir !== '.' && $dir !== '/' && !$folder->nodeExists($dir)) {
+			$folder->newFolder($dir);
+		}
+		$file = $folder->newFile($path, $content);
+		self::assertInstanceOf(File::class, $file);
+		return $file;
+	}
+
+	protected function file(string $uid, string $path): File {
+		$node = $this->userFolder($uid)->get($path);
+		self::assertInstanceOf(File::class, $node);
+		return $node;
+	}
+
+	/**
+	 * Make a file look old: mtime, atime and upload time.
+	 */
+	protected function age(File $file, int $days = 10): void {
+		$time = time() - $days * 86400;
+		$file->touch($time);
+		$physical = $this->physicalPath($file);
+		touch($physical, $time, $time);
+		$db = Server::get(IDBConnection::class);
+		$qb = $db->getQueryBuilder();
+		$qb->update('filecache_extended')
+			->set('upload_time', $qb->createNamedParameter($time, IQueryBuilder::PARAM_INT))
+			->where($qb->expr()->eq('fileid', $qb->createNamedParameter($file->getId(), IQueryBuilder::PARAM_INT)))
+			->executeStatement();
+	}
+
+	protected function wrapper(File $file): TieringWrapper {
+		$wrapper = $file->getStorage()->getInstanceOfStorage(TieringWrapper::class);
+		self::assertInstanceOf(TieringWrapper::class, $wrapper, 'The home storage must be wrapped by nctier');
+		return $wrapper;
+	}
+
+	protected function physicalPath(File $file): string {
+		return $this->wrapper($file)->physicalPath($file->getInternalPath());
+	}
+
+	protected function placeholderOf(File $file): ?Placeholder {
+		return Server::get(PlaceholderProvider::class)->files()->readFromPath($this->physicalPath($file));
+	}
+
+	protected function assertPlaceholder(File $file): Placeholder {
+		$placeholder = $this->placeholderOf($file);
+		self::assertNotNull($placeholder, $file->getPath() . ' should be a placeholder');
+		return $placeholder;
+	}
+
+	protected function assertNotPlaceholder(File $file): void {
+		self::assertNull($this->placeholderOf($file), $file->getPath() . ' should hold real content');
+	}
+
+	/**
+	 * Upload and evict everything that is eligible.
+	 */
+	protected function tier(): void {
+		$runner = Server::get(TieringRunner::class);
+		$uploads = $runner->runUploads(new RunOptions(false, true));
+		self::assertNull($uploads->notRun, 'Uploads did not run: ' . $uploads->notRun);
+		self::assertSame([], $uploads->errors, 'Upload errors');
+		$evictions = $runner->runEvictions(new RunOptions(false, true));
+		self::assertNull($evictions->notRun, 'Evictions did not run: ' . $evictions->notRun);
+		self::assertSame([], $evictions->errors, 'Eviction errors');
+	}
+
+	/**
+	 * The file-cache columns that clients and Nextcloud rely on.
+	 *
+	 * @return array<string, mixed>
+	 */
+	protected function cacheEntry(File $file): array {
+		$entry = $file->getStorage()->getCache()->get($file->getInternalPath());
+		self::assertNotFalse($entry);
+		return [
+			'fileid' => $entry->getId(),
+			'size' => $entry->getSize(),
+			'mtime' => $entry->getMTime(),
+			'storage_mtime' => $entry->getStorageMTime(),
+			'etag' => $entry->getEtag(),
+			'permissions' => $entry->getPermissions(),
+		];
+	}
+
+	protected static function randomContent(int $size): string {
+		return random_bytes($size);
+	}
+
+	protected static function removeTree(string $dir): void {
+		if (!is_dir($dir)) {
+			return;
+		}
+		$iterator = new \RecursiveIteratorIterator(
+			new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+			\RecursiveIteratorIterator::CHILD_FIRST,
+		);
+		foreach ($iterator as $entry) {
+			/** @var \SplFileInfo $entry */
+			$entry->isDir() && !$entry->isLink() ? rmdir($entry->getPathname()) : unlink($entry->getPathname());
+		}
+		rmdir($dir);
+	}
+}

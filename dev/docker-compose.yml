@@ -1,0 +1,119 @@
+# SPDX-FileCopyrightText: 2026 VentumPhoenix
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Development and test environment: Nextcloud 31 with the app mounted from
+# this repository, plus simulated NAS back ends (an S3-compatible server and
+# two SFTP servers: one with shell access for remote hashing, one SFTP-only).
+#
+#   dev/setup.sh            start everything and install the app
+#   dev/occ <args>          run occ inside the container
+#   dev/test-integration.sh run the integration test suite
+
+name: nctier-dev
+
+services:
+  db:
+    image: mariadb:10.11
+    restart: unless-stopped
+    command: --transaction-isolation=READ-COMMITTED --binlog-format=ROW
+    environment:
+      MARIADB_ROOT_PASSWORD: rootpw
+      MARIADB_DATABASE: nextcloud
+      MARIADB_USER: nextcloud
+      MARIADB_PASSWORD: nextcloud
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  # Mounting the app into custom_apps makes Docker create that directory as
+  # root, and the Nextcloud installer refuses a non-writable app directory.
+  # Create it with the right owner before Nextcloud starts.
+  prepare:
+    image: busybox:1.36
+    command: sh -c "mkdir -p /var/www/html/custom_apps && chown 33:33 /var/www/html /var/www/html/custom_apps && mkdir -p /srv/nas && chown 33:33 /srv/nas"
+    volumes:
+      - html:/var/www/html
+      - nas:/srv/nas
+    restart: "no"
+
+  nextcloud:
+    image: nextcloud:31-apache
+    restart: unless-stopped
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    ports:
+      - "127.0.0.1:8080:80"
+    environment:
+      MYSQL_HOST: db
+      MYSQL_DATABASE: nextcloud
+      MYSQL_USER: nextcloud
+      MYSQL_PASSWORD: nextcloud
+      NEXTCLOUD_ADMIN_USER: admin
+      NEXTCLOUD_ADMIN_PASSWORD: admin
+      NEXTCLOUD_TRUSTED_DOMAINS: "localhost nextcloud"
+      REDIS_HOST: redis
+      PHP_MEMORY_LIMIT: 1G
+    volumes:
+      - html:/var/www/html
+      - ..:/var/www/html/custom_apps/nctier
+      - nas:/srv/nas
+    networks:
+      - default
+      - nas
+
+  # S3-compatible server. MinIO no longer publishes community images, so the
+  # tests use RustFS (S3-compatible, Apache-2.0).
+  s3:
+    image: rustfs/rustfs:latest
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: nctier
+      RUSTFS_SECRET_KEY: nctier-secret
+    volumes:
+      - s3:/data
+    networks:
+      - nas
+
+  sftp-shell:
+    image: lscr.io/linuxserver/openssh-server:latest
+    restart: unless-stopped
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      USER_NAME: nas
+      USER_PASSWORD: nas-password
+      PASSWORD_ACCESS: "true"
+    volumes:
+      - sftp-shell:/config
+    networks:
+      - nas
+
+  sftp-jail:
+    image: atmoz/sftp:alpine
+    restart: unless-stopped
+    command: "nas:nas-password:1001:1001:store"
+    networks:
+      - nas
+
+volumes:
+  db:
+  html:
+  nas:
+  s3:
+  sftp-shell:
+
+networks:
+  nas:

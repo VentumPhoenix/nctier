@@ -1,0 +1,162 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 VentumPhoenix
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\NcTier\Db;
+
+use OCP\DB\Exception as DbException;
+use OCP\DB\QueryBuilder\IQueryBuilder;
+use OCP\IDBConnection;
+
+/**
+ * Index of local files with a tiering state (table nctier_files).
+ *
+ * This is an index, not the truth: placeholders carry their own identity and
+ * the sweep rebuilds this table from them (design §2, P3).
+ */
+class FileIndex {
+	private const TABLE = 'nctier_files';
+
+	public function __construct(
+		private readonly IDBConnection $db,
+	) {
+	}
+
+	public function get(int $fileId): ?FileRow {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')->from(self::TABLE)
+			->where($qb->expr()->eq('fileid', $qb->createNamedParameter($fileId, IQueryBuilder::PARAM_INT)));
+		$result = $qb->executeQuery();
+		$row = $result->fetch();
+		$result->closeCursor();
+		return $row === false ? null : FileRow::fromRow($row);
+	}
+
+	public function put(int $fileId, int $objectId, int $state, int $storageId, int $size, int $mtime, int $inode, ?int $cachedAt, int $now): void {
+		$values = [
+			'object_id' => [$objectId, IQueryBuilder::PARAM_INT],
+			'state' => [$state, IQueryBuilder::PARAM_INT],
+			'storage_id' => [$storageId, IQueryBuilder::PARAM_INT],
+			'local_size' => [$size, IQueryBuilder::PARAM_INT],
+			'local_mtime' => [$mtime, IQueryBuilder::PARAM_INT],
+			'local_inode' => [$inode, IQueryBuilder::PARAM_INT],
+			'cached_at' => [$cachedAt, $cachedAt === null ? IQueryBuilder::PARAM_NULL : IQueryBuilder::PARAM_INT],
+			'updated_at' => [$now, IQueryBuilder::PARAM_INT],
+		];
+
+		$this->db->beginTransaction();
+		try {
+			$delete = $this->db->getQueryBuilder();
+			$delete->delete(self::TABLE)
+				->where($delete->expr()->eq('fileid', $delete->createNamedParameter($fileId, IQueryBuilder::PARAM_INT)))
+				->executeStatement();
+			$insert = $this->db->getQueryBuilder();
+			$insert->insert(self::TABLE)->setValue('fileid', $insert->createNamedParameter($fileId, IQueryBuilder::PARAM_INT));
+			foreach ($values as $column => [$value, $type]) {
+				$insert->setValue($column, $insert->createNamedParameter($value, $type));
+			}
+			$insert->executeStatement();
+			$this->db->commit();
+		} catch (DbException $e) {
+			$this->db->rollBack();
+			throw $e;
+		}
+	}
+
+	public function delete(int $fileId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete(self::TABLE)
+			->where($qb->expr()->eq('fileid', $qb->createNamedParameter($fileId, IQueryBuilder::PARAM_INT)))
+			->executeStatement();
+	}
+
+	/**
+	 * Delete the row only if it still points at the given object and state.
+	 */
+	public function deleteIf(int $fileId, int $objectId, int $state): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete(self::TABLE)
+			->where($qb->expr()->eq('fileid', $qb->createNamedParameter($fileId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('object_id', $qb->createNamedParameter($objectId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('state', $qb->createNamedParameter($state, IQueryBuilder::PARAM_INT)))
+			->executeStatement();
+	}
+
+	/**
+	 * CACHED rows whose object was verified before $settledBefore, oldest first.
+	 *
+	 * @return list<FileRow>
+	 */
+	public function findSettledCached(int $settledBefore, int $limit, int $afterFileId = 0): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('f.*')->from(self::TABLE, 'f')
+			->innerJoin('f', 'nctier_objects', 'o', $qb->expr()->eq('o.id', 'f.object_id'))
+			->where($qb->expr()->eq('f.state', $qb->createNamedParameter(FileState::CACHED, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('o.state', $qb->createNamedParameter(ObjectState::PRESENT, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->lte('o.verified_at', $qb->createNamedParameter($settledBefore, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->gt('f.fileid', $qb->createNamedParameter($afterFileId, IQueryBuilder::PARAM_INT)))
+			->orderBy('f.fileid', 'ASC')
+			->setMaxResults($limit);
+		return $this->many($qb);
+	}
+
+	/**
+	 * @return list<FileRow>
+	 */
+	public function findByState(int $state, int $limit, int $afterFileId = 0): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')->from(self::TABLE)
+			->where($qb->expr()->eq('state', $qb->createNamedParameter($state, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->gt('fileid', $qb->createNamedParameter($afterFileId, IQueryBuilder::PARAM_INT)))
+			->orderBy('fileid', 'ASC')
+			->setMaxResults($limit);
+		return $this->many($qb);
+	}
+
+	public function countReferencingRows(int $objectId): int {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select($qb->func()->count('fileid', 'n'))->from(self::TABLE)
+			->where($qb->expr()->eq('object_id', $qb->createNamedParameter($objectId, IQueryBuilder::PARAM_INT)));
+		$result = $qb->executeQuery();
+		$n = (int)$result->fetchOne();
+		$result->closeCursor();
+		return $n;
+	}
+
+	/**
+	 * @return array<string, array{count: int, bytes: int}> keyed by state name
+	 */
+	public function statistics(): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('state')
+			->selectAlias($qb->func()->count('fileid'), 'n')
+			->selectAlias($qb->func()->sum('local_size'), 'bytes')
+			->from(self::TABLE)
+			->groupBy('state');
+		$result = $qb->executeQuery();
+		$stats = [];
+		while ($row = $result->fetch()) {
+			$stats[FileState::name((int)$row['state'])] = ['count' => (int)$row['n'], 'bytes' => (int)$row['bytes']];
+		}
+		$result->closeCursor();
+		return $stats;
+	}
+
+	/**
+	 * @return list<FileRow>
+	 */
+	private function many(IQueryBuilder $qb): array {
+		$result = $qb->executeQuery();
+		$rows = [];
+		while ($row = $result->fetch()) {
+			$rows[] = FileRow::fromRow($row);
+		}
+		$result->closeCursor();
+		return $rows;
+	}
+}

@@ -1,0 +1,33 @@
+{
+	"name": "ventumphoenix/nctier",
+	"description": "Hot/cold storage tiering for Nextcloud: recent files stay on local disk, long-unused files move to a NAS (SFTP or S3).",
+	"type": "project",
+	"license": "AGPL-3.0-or-later",
+	"autoload": {
+		"psr-4": {
+			"OCA\\NcTier\\": "lib/"
+		}
+	},
+	"autoload-dev": {
+		"psr-4": {
+			"OCA\\NcTier\\Tests\\": "tests/"
+		}
+	},
+	"require": {
+		"php": "^8.1"
+	},
+	"require-dev": {
+		"phpunit/phpunit": "^10.5"
+	},
+	"config": {
+		"platform": {
+			"php": "8.1.0"
+		},
+		"sort-packages": true,
+		"optimize-autoloader": true
+	},
+	"scripts": {
+		"lint": "find lib tests -name '*.php' -print0 | xargs -0 -n1 php -l",
+		"test:unit": "phpunit -c tests/phpunit.unit.xml"
+	}
+}

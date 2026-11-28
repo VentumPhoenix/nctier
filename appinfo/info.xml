@@ -1,0 +1,49 @@
+<?xml version="1.0"?>
+<!--
+  SPDX-FileCopyrightText: 2026 VentumPhoenix
+  SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	  xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
+	<id>nctier</id>
+	<name>nctier</name>
+	<summary>Hot/cold storage tiering: keep recent files local, move long-unused files to a NAS</summary>
+	<description><![CDATA[
+**nctier** keeps the files your users work with on the server's fast local disk and moves files that have not been used for a long time to cheaper storage — typically a NAS at home, reachable via SFTP or S3.
+
+Nextcloud, its apps and all sync clients keep seeing every file exactly where it was: same name, size, date and sharing. Opening a cold file streams it from the NAS and keeps a local copy for a while.
+
+- Uploads always go to the local disk, even while the NAS is offline
+- Previews stay local, so photo libraries remain browsable while the NAS is offline
+- Every transfer is verified with checksums on both ends before anything local is replaced
+- Nothing is deleted from the NAS until two independent scans prove it is no longer used, plus a retention period and a remote trash
+
+**Status: early development — not for production data yet.**
+	]]></description>
+	<version>0.1.0</version>
+	<licence>agpl</licence>
+	<author homepage="https://github.com/VentumPhoenix">VentumPhoenix</author>
+	<namespace>NcTier</namespace>
+	<types>
+		<filesystem/>
+	</types>
+	<category>files</category>
+	<website>https://github.com/VentumPhoenix/nctier</website>
+	<bugs>https://github.com/VentumPhoenix/nctier/issues</bugs>
+	<repository type="git">https://github.com/VentumPhoenix/nctier.git</repository>
+	<dependencies>
+		<php min-version="8.1"/>
+		<lib>openssl</lib>
+		<nextcloud min-version="31" max-version="31"/>
+	</dependencies>
+	<commands>
+		<command>OCA\NcTier\Command\Status</command>
+		<command>OCA\NcTier\Command\StoreConfigure</command>
+		<command>OCA\NcTier\Command\StoreInit</command>
+		<command>OCA\NcTier\Command\StoreTest</command>
+		<command>OCA\NcTier\Command\Tier</command>
+		<command>OCA\NcTier\Command\Evict</command>
+		<command>OCA\NcTier\Command\Recall</command>
+		<command>OCA\NcTier\Command\Inspect</command>
+	</commands>
+</info>
