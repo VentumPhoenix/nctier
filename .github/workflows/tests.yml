@@ -1,0 +1,64 @@
+# SPDX-FileCopyrightText: 2026 VentumPhoenix
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit (PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.1", "8.2", "8.3", "8.4"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: composer:v2
+      - name: Lint
+        run: find lib tests -name '*.php' -print0 | xargs -0 -n1 -P4 php -l > /dev/null
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress
+      - name: Unit tests
+        run: vendor/bin/phpunit -c tests/phpunit.unit.xml
+
+  integration:
+    name: Integration (Nextcloud 31, MariaDB, SFTP, S3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          coverage: none
+          tools: composer:v2
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress
+      - name: Start Nextcloud and test servers
+        run: dev/setup.sh
+      - name: Integration tests
+        run: dev/test-integration.sh
+      - name: Nextcloud log on failure
+        if: failure()
+        run: |
+          cd dev
+          docker compose exec -T nextcloud tail -n 200 /var/www/html/data/nextcloud.log || true
+          docker compose logs --tail 100 nextcloud || true
