@@ -1,0 +1,357 @@
+<!--
+  SPDX-FileCopyrightText: 2026 VentumPhoenix
+  SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+# Test coverage
+
+Every behaviour that [design.md](design.md) promises, and the test that proves
+it. This is a working list: rows marked *missing* or *partial* are the work
+left before nctier is tried on real data and before 0.1.0 leaves beta.
+
+- **Status**: *covered* (a test proves it), *partial* (some of it is tested;
+  the gap is named), *missing* (no test).
+- **Priority** of the open rows:
+  - **P1**: data safety, or a way out of a problem state. Must be covered
+    before the app is tried on real data.
+  - **P2**: documented behaviour that a user relies on.
+  - **P3**: convenience, diagnostics, edge cases with no risk to data.
+
+State on 2026-11-28 (commit `53007d4`): 147 test cases, all green (61 unit,
+81 integration, 5 for the restore tool). Of the 183 scenarios below, 63 are
+covered, 21 partial and 99 missing; 47 of the open ones are P1. The §14
+table only refers back to rows elsewhere and is not counted.
+
+## Read this first
+
+The integration tests run with settings that switch some safeguards off
+(`tests/Integration/IntegrationTestCase.php`, `SETTINGS` and `tier()`):
+
+| Setting in the tests | Default in production | Consequence |
+|---|---|---|
+| `settle_seconds = 0` | 15 minutes | the settle period (§5.4) is never exercised |
+| `previews_before_tiering = no` | on | preview generation before tiering (§8.3) never runs |
+| `min_free_mib = 0` | 10 GiB | the free-space check on recall (§7.3) never triggers |
+| `RunOptions(force: true)` in `tier()`, `uploadOnly()`, `evictOnly()` | no force | mode and time window (§8.4) are skipped in almost every test |
+
+Every row below that depends on one of these is listed as missing, even
+where the surrounding feature is tested.
+
+## Found while writing this list
+
+These are not test gaps but mismatches between design and code or tests.
+Fix them along with the tests.
+
+1. **§6.3 claims the sweep re-sparsifies dense placeholders.** No code does
+   that; §16 lists it as future work. Dense placeholders stay valid but use
+   the full size on disk. Fix the design text (or implement it).
+2. **§7.3 step 2 says a corrupt download marks the object *suspect* and
+   alerts the administrator.** `RecallService` only logs a critical message
+   and aborts; the object state is not changed and no notification is sent.
+   Decide which is right, then test it.
+3. **§15 says unit tests cover "policy, settle logic".** There are none:
+   `CandidateFinder`, the time window and the settle check have no unit
+   tests.
+4. **`StoreContractTest::testGeneratedKeyPairCanLogIn` never logs in.** It
+   only checks the format of the generated keys. Key authentication, the
+   recommended setup for TrueNAS, is untested.
+5. **The restore tool and the manifest are tested separately.**
+   `tools/test_nctier_restore.py` builds its own manifest, so a format
+   change in `ManifestService` would only show up in a real disaster.
+
+---
+
+## §4 Placeholders
+
+| Scenario | Status | Test or gap | Prio |
+|---|---|---|---|
+| Header round trip, HMAC, every header byte protected, truncated and forged headers rejected | covered | `PlaceholderFormatTest` | |
+| Magic cannot occur in text; files below 64 KiB are never placeholders | covered | `PlaceholderFormatTest::testMagicCannotOccurInText`, `PlaceholderFileTest::testSmallFilesAreNeverPlaceholders` | |
+| Placeholder is sparse and verified after creation | covered | `PlaceholderFileTest::testCreateTempProducesSparseVerifiedPlaceholder`, `LifecycleTest::testTieredFileReadsBackIdenticallyAndMetadataIsUnchanged` | |
+| Dense byte-for-byte copy is still recognised | covered | `PlaceholderFileTest::testDenseCopyIsStillRecognised` | |
+| Notice text explains the file | covered | `PlaceholderFormatTest::testHeaderIsSelfExplanatory` | |
+| Damaged placeholder: reads fail, never raw bytes | covered | `FailureModesTest::testDamagedPlaceholderIsNeverServedAsContent` | |
+| Damaged placeholder: GC suspended | covered | `GarbageCollectionTest::testDamagedPlaceholderSuspendsGarbageCollection` | |
+| Damaged placeholder: administrator notified | missing | no test looks at notifications at all (see §10.2) | P1 |
+| Forged placeholder (valid structure, other instance's secret, or another user's object key) is refused by the wrapper, not just by the codec | partial | only `PlaceholderFormatTest::testWrongKeyIsDetected` (unit); no integration test drops a forged placeholder into a home folder | P1 |
+| Permissions and owner of the original are kept on the placeholder | missing | | P3 |
+| Temp names, long file names within limits | covered | `PlaceholderFileTest` | |
+
+## §5 Remote stores
+
+| Scenario | Status | Test or gap | Prio |
+|---|---|---|---|
+| Contract on local dir, SFTP with shell, SFTP without shell, S3: upload, verify, range reads, write once, changed source rejected, trash/restore/purge, listing, control files | covered | `StoreContractTest` | |
+| Verification notices replaced remote content (SFTP without shell: size only, documented) | covered | `StoreContractTest::testVerifyNoticesReplacedContent` | |
+| S3 multipart upload verified per part | covered | `StoreContractTest::testS3MultipartUploadIsVerifiedPerPart` | |
+| Full pipeline over each real store | covered | `RemoteStorePipelineTest::testPipeline` | |
+| SFTP host key mismatch stops all access | covered | `StoreContractTest::testSftpRefusesUnknownHostKey` | |
+| SFTP key authentication with a generated key pair | missing | see "Found while writing this list" 4 | P1 |
+| Unreachable server is reported as unavailable | covered | `StoreContractTest::testUnreachableServersAreUnavailable` | |
+| Wrong credentials give a clear error and are not treated as "offline" | missing | | P2 |
+| SFTP connection drops in the middle of an upload or a read | missing | | P1 |
+| S3 with TLS verification on, using Nextcloud's trusted certificates | missing | tests use plain HTTP | P2 |
+| SFTP verification setting forced to remote hash or read-back | partial | only `auto` is tested | P3 |
+| Foreign instance's marker refused | covered | `AdministrationTest::testStoreMarkerOfAnotherInstanceIsRefused` | |
+| Non-empty directory without marker not adopted | covered | `AdministrationTest::testNonEmptyDirectoryIsNotAdopted` | |
+| New empty store refused while cold files exist | covered | `AdministrationTest::testNewEmptyStoreIsRefusedWhileColdFilesExist` | |
+| NAS moved: configuration points at the existing store again, marker matches, everything resumes | missing | | P1 |
+| Marker removed or changed on the NAS while in use: store refused, GC suspended, alert | missing | | P1 |
+| Path traversal in object keys rejected | covered | `LocalDirStoreTest::testPathTraversalIsRejected` | |
+
+## §6 Storage wrapper
+
+| Scenario | Status | Test or gap | Prio |
+|---|---|---|---|
+| Wrapper active on home storages | covered | `LifecycleTest::testWrapperIsActiveOnHomeStorage` | |
+| Wrapper on the root storage (group folders) and on Local external storages; not on shared mounts; not on non-Local external storages | missing | | P2 |
+| `fopen(r)` on a cold file streams verified content, records access, queues recall | covered | `LifecycleTest`, `WebDavTest::testSyncClientsSeeNoChangeThroughTheWholeLifecycle` | |
+| `fopen(w)` and full overwrite replace the placeholder | covered | `LifecycleTest::testOverwriteReplacesPlaceholder`, `WebDavTest::testNasOfflineOverHttp` | |
+| `fopen(x, x+)` on an existing cold file fails as on any file | missing | | P3 |
+| `fopen(a)` recalls first, then appends | covered | `LifecycleTest::testAppendToColdFileRecallsFirst` | |
+| `fopen(r+, a+, c, c+)` recall first; a partial write never lands in a placeholder | missing | only `a` is tested | P1 |
+| `fopen(r+, a, c)` while the NAS is offline fails and leaves the placeholder unchanged | missing | | P1 |
+| `file_get_contents` verifies SHA-256 | covered | `FailureModesTest::testCorruptObjectIsNeverServedInFull` | |
+| `hash` uses the stored checksums, other algorithms hash the stream | covered | `LifecycleTest::testHashOfColdFileUsesStoredChecksum` | |
+| `getLocalFile` recalls and returns real content | covered | `LifecycleTest::testGetLocalFileReturnsRealContent` | |
+| `getLocalFile` with the cache budget exhausted returns a verified temporary copy, which is cleaned up | missing | | P2 |
+| `copy` of a file is copy-on-write | covered | `NextcloudFeaturesTest::testCopyIsCopyOnWrite` | |
+| `copy` of a folder with nested cold files | covered | `NextcloudFeaturesTest::testCopyOfFolderWithColdFiles` | |
+| `copyFromStorage` from another Local-backed storage (other user's home, group folder, Local external storage) stays a sparse placeholder | missing | | P1 |
+| `copyFromStorage` from a non-Local storage (stream copy) | missing | | P3 |
+| `rename`/move keeps placeholder and file id | covered | `NextcloudFeaturesTest::testMoveKeepsPlaceholderAndFileId` | |
+| `moveFromStorage` between users (`occ files:transfer-ownership`) | missing | | P2 |
+| Versions: copy before overwrite, rollback | covered | `NextcloudFeaturesTest::testOverwriteKeepsOldContentAsVersionAndRollbackWorks` | |
+| Trash bin: delete and restore | covered | `NextcloudFeaturesTest::testDeleteToTrashAndRestore` | |
+| `View::fopen` failing does not remove the file-cache entry | covered | `FailureModesTest::testOfflineStoreFailsCleanlyAndKeepsEverything` | |
+| `Local::rename` across file systems (dense copy) still serves | partial | unit only (`PlaceholderFileTest::testDenseCopyIsStillRecognised`) | P3 |
+| Hot path: no database queries, files below 64 KiB not probed | missing | | P3 |
+
+## §7 Lifecycle
+
+### Upload (HOT → CACHED)
+
+| Scenario | Status | Test or gap | Prio |
+|---|---|---|---|
+| Symlinks and hard links (link count > 1) are skipped | missing | | P1 |
+| File whose size or mtime differs from the file cache is skipped | missing | | P2 |
+| File that already is a placeholder: index repaired, no second upload | partial | covered indirectly by the lost-index tests; no direct assertion that nothing is uploaded | P2 |
+| Remote verification fails: object deleted, file stays HOT, run continues | partial | the store detects it (`StoreContractTest`); the pipeline's cleanup is untested | P1 |
+| File changes during upload: object deleted, file stays HOT | partial | the store rejects it (`StoreContractTest::testChangedSourceIsRejected`); not tested through `UploadService` | P1 |
+| Crash after upload: object stays *uploading* and is removed by housekeeping after 24 h | partial | `upload.before`/`upload.after` faults run in `ModelBasedTest`; the 24 h cleanup is untested | P2 |
+
+### Eviction (CACHED → COLD)
+
+| Scenario | Status | Test or gap | Prio |
+|---|---|---|---|
+| No eviction before the settle period has passed | missing | tests use `settle_seconds = 0` | P1 |
+| Object missing or wrong at re-verification: file back to HOT, object marked missing, alert | missing | implemented in `EvictionService`, never tested | P1 |
+| File changed (size or mtime) since upload: back to HOT | covered | `FailureModesTest::testFileChangedAfterUploadStaysLocal` | |
+| Same size and mtime but different content: the SHA-256 check catches it | missing | | P1 |
+| File locked by a writer: eviction skips it this run | missing | | P1 |
+| Writer bypassing locks during the swap: original restored from the open handle, `.nctier-restore-*` kept | missing | `FileSwap` `fstat` branch never runs in a test | P1 |
+| Crash at `evict.temp_created`, `evict.before_rename`, `evict.after_rename` | covered | `FailureModesTest::testCrashBeforeSwapLeavesOriginal`, `testCrashAfterSwapIsCompletedLater` | |
+| Stale `.part` files older than 24 h removed by the sweep, younger ones kept | missing | | P2 |
+| `.nctier-restore-*` files are never removed automatically | missing | | P2 |
+| Eviction after the cache TTL, reusing the remote copy | covered | `LifecycleTest::testRecallAndEvictAgainWithoutNewUpload` | |
+| Over the cache budget: least recently used first | partial | budget 0 evicts (`WebDavTest`); the order is untested | P3 |
+
+### Recall (COLD → CACHED)
+
+| Scenario | Status | Test or gap | Prio |
+|---|---|---|---|
+| Recall restores exact content, metadata unchanged | covered | `LifecycleTest::testRecallAndEvictAgainWithoutNewUpload` | |
+| Not enough free space: recall refused, placeholder intact | missing | tests use `min_free_mib = 0` | P1 |
+| Cache budget exhausted: background recall skipped, file still readable | missing | | P2 |
+| Corrupt download: aborted, placeholder intact, no temp file | covered | `FailureModesTest::testCorruptObjectIsNeverServedInFull` | |
+| Corrupt download: object marked suspect, administrator alerted | missing | not implemented, see "Found while writing this list" 2 | P1 |
+| Placeholder replaced or changed during the download: recall aborts, new content kept | missing | | P1 |
+| Crash at `recall.downloaded`, `recall.after_rename` | covered | `FailureModesTest::testCrashDuringRecallLeavesPlaceholder`, `ModelBasedTest` | |
+| Recall queue: retries with growing delays, entries survive an offline NAS | missing | | P2 |
+| `recall_on_access = no`: reading does not queue a recall | missing | | P2 |
+
+## §8 Policy
+
+| Scenario | Status | Test or gap | Prio |
+|---|---|---|---|
+| Web and WebDAV reads record an access | partial | implied by the recall queue in `WebDavTest`; the access row itself is not checked | P2 |
+| CLI and cron reads are not counted as access | missing | | P2 |
+| Access written at most once per file per day | missing | | P3 |
+| Filesystem atime option | missing | | P3 |
+| MIME filter, minimum size, minimum age | covered | `LifecycleTest::testSmallAndRecentAndOtherTypesStayLocal` | |
+| Minimum size can never be set below 64 KiB | missing | | P2 |
+| Recently modified but long unread, and the reverse: neither is a candidate | partial | only "recently written" is tested | P2 |
+| Exclusions by user, group, path pattern; included groups | missing | | P2 |
+| Only `files/` in home folders is a source, never `files_trashbin`, `files_versions`, `uploads`, `appdata_*` | missing | | P1 |
+| Pagination over more files than one page | missing | | P3 |
+| Previews are generated before tiering and served while the NAS is offline | missing | tests use `previews_before_tiering = no` | P2 |
+| Mode `off`: nothing runs | missing | | P2 |
+| Mode `dry-run`: real runs refused, dry runs report | partial | `LifecycleTest::testDryRunChangesNothing` uses a forced dry run; the mode setting is not tested | P2 |
+| Dry-run report: counts and bytes per user and type, largest files | partial | only the candidate count is checked | P3 |
+| Time window, including one across midnight, in the configured time zone | missing | | P2 |
+| Upload and download bandwidth limits applied to real transfers | partial | `ThrottleAndHashingTest` (unit) only | P3 |
+| Maximum bytes per run; `--max-files`, `--max-bytes`, `--user` | missing | | P2 |
+| Self-test refuses tiering with server-side encryption | missing | | P1 |
+| Self-test refuses tiering without sparse-file support | missing | only the "ok" result is checked | P1 |
+| Self-test refuses object storage as primary storage | missing | | P1 |
+| Self-test warnings: no system cron, file locking off, no distributed cache | missing | | P3 |
+| `--force` skips mode and time window but never the safety checks | covered | `GarbageCollectionTest::testTieringPausesWhileObjectsAreMissing` | |
+
+## §9 References and garbage collection
+
+| Scenario | Status | Test or gap | Prio |
+|---|---|---|---|
+| Two complete sweeps before trashing; trash, then purge | covered | `GarbageCollectionTest::testObjectOfDeletedFileIsTrashedOnlyAfterTwoSweepsThenPurged` | |
+| References from files, trash bin, versions, copies are never trashed | covered | `GarbageCollectionTest::testReferencedObjectsAreNeverTrashed` | |
+| A recalled (cached) file keeps its object | covered | `GarbageCollectionTest::testRecalledCopyKeepsItsObject` | |
+| Retention period respected | covered | `GarbageCollectionTest::testRetentionPeriodIsRespected` | |
+| Every condition of the deletion rule is necessary | covered | `GcPolicyTest` | |
+| Placeholder restored from a backup brings its trashed object back | covered | `GarbageCollectionTest::testPlaceholderRestoredFromBackupBringsItsObjectBack` | |
+| ... and the administrator is alerted | missing | | P2 |
+| Sweep incomplete when a root is unreadable or a storage cannot be resolved: no deletion | partial | only the damaged-placeholder case is tested | P1 |
+| COLD row whose placeholder still exists but the sweep missed its location: sweep incomplete | missing | | P1 |
+| COLD row outside a home folder: kept, object stays referenced | missing | | P1 |
+| Sweep covers custom home paths outside the data directory | missing | | P1 |
+| Sweep covers Local external storage roots | missing | | P1 |
+| Sweep follows symlinks with `localstorage.allowsymlinks`, with loop protection | missing | | P2 |
+| Sweep skips `appdata_*` | missing | | P3 |
+| Lost database rows rebuilt by the sweep, nothing deleted afterwards | covered | `GarbageCollectionTest::testLostDatabaseRowsAreRebuiltBySweep` | |
+| A copy-on-write during GC bumps `last_ref_at` and wins against trashing | missing | needs two processes, see "Cross-cutting" | P1 |
+| Same-second events are treated as "keep" | partial | `GcPolicyTest` (unit) only | P2 |
+| User deleted: their objects are collected after retention, nobody else's | missing | | P2 |
+| Audit: missing object suspends GC and tiering; found again resumes | covered | `GarbageCollectionTest::testAuditFindsMissingObjectsAndSuspendsGarbageCollection`, `testTieringPausesWhileObjectsAreMissing` | |
+| Audit: object with the wrong size is treated as missing | missing | | P1 |
+| Audit: unknown objects on the store are reported, never deleted | missing | | P1 |
+| Audit names the affected files | covered | `GarbageCollectionTest::testLostObjectIsForgottenOnlyOnceNothingRefersToIt` | |
+| `--forget-lost` only once nothing refers to the object | covered | `GarbageCollectionTest::testLostObjectIsForgottenOnlyOnceNothingRefersToIt` | |
+| Clone detected by heartbeat: GC suspended | covered | `GarbageCollectionTest::testSecondInstanceWithSameIdentitySuspendsGarbageCollection` | |
+| `nctier:sweep --confirm-instance` resolves a false clone alarm | missing | | P1 |
+| Read-only store: no uploads, no GC, no writes to the store at all | missing | | P1 |
+| "Never delete": GC never trashes or purges | missing | | P1 |
+| Remote trash on S3 is copy plus delete | covered | `StoreContractTest::testTrashRestoreAndPurge` | |
+
+## §10 Operations
+
+### NAS offline
+
+| Scenario | Status | Test or gap | Prio |
+|---|---|---|---|
+| Browse, upload, edit, delete keep working; cold files 503; never placeholder bytes | covered | `WebDavTest::testNasOfflineOverHttp`, `FailureModesTest::testOfflineStoreFailsCleanlyAndKeepsEverything` | |
+| Content edited away or deleted while offline is kept as version or trash item | covered | `WebDavTest::testNasOfflineOverHttp` | |
+| Previews of tiered photos while offline | missing | | P2 |
+| Tiering, recall, eviction, GC pause and resume | partial | `ModelBasedTest` toggles the NAS; no test asserts the pause itself | P2 |
+| Circuit breaker fails fast and closes again | partial | used by `WebDavTest`, not asserted | P2 |
+| Offline longer than the threshold: administrators notified | missing | | P2 |
+
+### Background jobs and notifications
+
+| Scenario | Status | Test or gap | Prio |
+|---|---|---|---|
+| Each job runs and does its work | covered | `AdministrationTest::testBackgroundJobsRun` | |
+| Lease: two overlapping runs of the same job never work at once | missing | | P1 |
+| Maintenance schedule: sweep and audit weekly, manifest and log pruning daily | partial | manifest only | P3 |
+| Each problem (store offline, marker mismatch, missing objects, damaged placeholders, incomplete or overdue sweep, low disk) creates a notification | missing | `Notifier`, `ProblemNotifications` and most of `HealthService` are never tested | P2 |
+| Notification withdrawn once the problem is resolved | missing | | P2 |
+
+### Commands (`occ`)
+
+| Scenario | Status | Test or gap | Prio |
+|---|---|---|---|
+| `nctier:status`, also `--output=json` | missing | | P2 |
+| `nctier:store:configure` | missing | | P2 |
+| `nctier:store:test` | partial | run as a subprocess in `WebDavTest`, output not checked | P2 |
+| `nctier:store:init`, `--adopt` | missing | | P1 |
+| `nctier:tier` with `--dry-run`, `--force`, `--user`, `--max-files`, `--max-bytes` | missing | | P2 |
+| `nctier:evict` | missing | | P3 |
+| `nctier:recall <path>`, `--file-id` | missing | | P2 |
+| `nctier:recall --all`, refused without enough free space | missing | | P1 |
+| `nctier:inspect` | missing | | P3 |
+| `nctier:sweep --gc`, `--dry-run`, `--confirm-instance` | missing | | P1 |
+| `nctier:audit`, `--forget-lost` | partial | the service is tested, the command and its output are not | P2 |
+
+### Disaster recovery and removing the app
+
+| Scenario | Status | Test or gap | Prio |
+|---|---|---|---|
+| Database lost: sweep rebuilds index and object table | covered | `GarbageCollectionTest::testLostDatabaseRowsAreRebuiltBySweep`, `FailureModesTest::testLostDatabaseIndexIsHarmless` | |
+| Daily manifest lists cold files with key and hash | covered | `AdministrationTest::testManifestListsColdFiles` | |
+| Restore tool: verified restore, trash lookup, corrupt and missing objects, path escapes, foreign directory | covered | `tools/test_nctier_restore.py` | |
+| Restore tool run on a manifest written by the app, end to end | missing | see "Found while writing this list" 5 | P1 |
+| Manifest on S3 and SFTP stores | missing | only the local store is tested | P2 |
+| `recall --all` brings every file back, including trash bin and versions | missing | | P1 |
+| App disabled with cold files: notice instead of content, no data loss, file-cache entries kept | missing | | P1 |
+| App enabled again: cold files open again | missing | | P1 |
+
+## Admin page and API
+
+| Scenario | Status | Test or gap | Prio |
+|---|---|---|---|
+| `status`, `saveSettings` validation, `saveStore` keeps and masks secrets | covered | `AdministrationTest::testAdminEndpoints` | |
+| `testStore`, `hostKey`, `keyPair`, `initStore`, `dryRun` endpoints | missing | | P2 |
+| A non-admin user gets 403 from every endpoint | missing | | P1 |
+| Store credentials are stored encrypted, not in plain text | missing | | P2 |
+| Admin page in a browser (`js/admin.js`) | missing | | P3 |
+
+## §13 Nextcloud features
+
+| Scenario | Status | Test or gap | Prio |
+|---|---|---|---|
+| Sync clients see no change (ETag, size, mtime, file id of file and folders) | covered | `WebDavTest::testSyncClientsSeeNoChangeThroughTheWholeLifecycle` | |
+| Range requests over HTTP | covered | `WebDavTest::testRangeRequestsOnColdFile` | |
+| Shares and public links | covered | `WebDavTest::testSharesAndPublicLinksServeColdFiles` | |
+| `occ files:scan` leaves cold files untouched | covered | `NextcloudFeaturesTest::testFilesScanLeavesColdFilesUntouched` | |
+| Quota unchanged by tiering | missing | | P2 |
+| Chunked upload (WebDAV chunking v2) over a cold file | missing | | P2 |
+| A share recipient writes to a shared cold file | missing | | P2 |
+| Group folders serve placeholders that were moved there | missing | | P2 |
+| End-to-end encrypted files are excluded by the default MIME filter | missing | | P3 |
+| Server-side encryption enabled after files went cold: tiering stops, cold files stay readable | missing | | P1 |
+
+## §14 Failure modes
+
+Each row of the design's failure table, and where it is covered above.
+
+| Failure | Status | Where |
+|---|---|---|
+| NAS power loss right after upload | missing | settle period and re-verification (§7 Eviction) |
+| Upload corrupted in transit | partial | store contract only (§5, §7 Upload) |
+| File modified during upload | partial | store contract only (§7 Upload) |
+| Writer bypassing locks during commit | missing | §7 Eviction |
+| Crash anywhere | covered | fault points in `FailureModesTest`, `ModelBasedTest` |
+| Database restored or lost | covered | §10 Disaster recovery |
+| App disabled | missing | §10 Removing the app |
+| NAS object deleted externally | covered | §9 Audit |
+| Wrong or foreign store configured | covered | §5 |
+| Instance cloned | covered | §9; the way out (`--confirm-instance`) is missing |
+| Bug in reference tracking | covered | §9, `ModelBasedTest` |
+| No sparse-file support | missing | §8 self-test |
+
+## Cross-cutting
+
+| Scenario | Status | Test or gap | Prio |
+|---|---|---|---|
+| Model-based random test of user and tiering operations with faults, lost index, NAS offline | covered | `ModelBasedTest` (one user, one process) | |
+| Concurrency: a user writes or reads a file while it is evicted or recalled, in another process | missing | | P1 |
+| Concurrency: GC while a copy-on-write creates a reference | missing | | P1 |
+| Several users in the model test, with shares between them | missing | | P2 |
+| Files larger than 4 GiB: sparse placeholder, range reads, S3 multipart, SFTP | missing | largest tested file is 70 MiB | P2 |
+| Many files: pagination, sweep duration and memory | missing | | P2 |
+| Special file names: Unicode, spaces, very long names | partial | long names in unit tests only | P2 |
+| PostgreSQL and SQLite as database | missing | integration tests use MariaDB only | P2 |
+| Without Redis (APCu only, or no distributed cache) | missing | breaker and locking with other caches | P2 |
+| Integration tests on PHP other than 8.3 | missing | unit tests run on 8.1–8.4 | P3 |
+| Upgrade from one nctier version to the next (migrations, settings kept) | missing | needs a second release first | P2 |
+
+## Manual checks before real use
+
+These cannot be proven in CI and should be done once on the real setup,
+with a ZFS snapshot of the NAS dataset and an independent backup:
+
+- TrueNAS over SFTP with key authentication; host key confirmation in the
+  admin page
+- start in dry-run mode, then tier one small folder of one user
+- NAS switched off during the settle period, then on again
+- network cut during a large upload and during a download
+- a real photo library with Photos, Memories or Recognize installed
+- desktop and mobile clients on a folder with cold files
+- throughput over the real network, with and without bandwidth limits
+- `occ nctier:recall --all` and disabling the app, on a test instance
