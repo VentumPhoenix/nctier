@@ -60,7 +60,9 @@ final class SftpStore implements RemoteStore {
 	 */
 	public static function probeHostKey(string $host, int $port, int $timeout): string {
 		$ssh = new SFTP($host, $port, $timeout);
-		$key = $ssh->getServerPublicHostKey();
+		// phpseclib raises a PHP notice when it cannot connect; the exception
+		// below says the same, without a stray warning in the log.
+		$key = @$ssh->getServerPublicHostKey();
 		if (!is_string($key)) {
 			throw new StoreUnavailableException('Cannot connect to ' . $host . ':' . $port);
 		}
