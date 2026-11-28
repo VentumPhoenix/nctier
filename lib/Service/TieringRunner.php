@@ -16,6 +16,7 @@ use OCA\NcTier\Db\FileState;
 use OCA\NcTier\Db\ObjectRepository;
 use OCA\NcTier\Db\ObjectState;
 use OCA\NcTier\Store\RemoteStore;
+use OCA\NcTier\Store\StoreUnavailableException;
 use OCA\NcTier\Stream\Throttle;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IConfig;
@@ -59,7 +60,11 @@ class TieringRunner {
 		}
 		$report = new RunReport();
 		try {
-			[$store, $storeId] = $dryRun ? [null, ''] : $this->openStore();
+			$opened = $dryRun ? [null, ''] : $this->openStore();
+			if (is_string($opened)) {
+				return RunReport::notRun($opened);
+			}
+			[$store, $storeId] = $opened;
 			$throttle = new Throttle($this->settings->uploadLimitBytesPerSecond());
 			$maxBytes = $options->maxBytes ?? $this->settings->maxBytesPerRun();
 			$minSize = $this->settings->minSizeBytes();
@@ -120,7 +125,11 @@ class TieringRunner {
 		}
 		$report = new RunReport();
 		try {
-			[$store, $storeId] = $this->openStore();
+			$opened = $this->openStore();
+			if (is_string($opened)) {
+				return RunReport::notRun($opened);
+			}
+			[$store, $storeId] = $opened;
 			$settle = $this->settings->settleSeconds();
 			$deep = $store->capabilities()->remoteHash;
 			$now = $this->time->getTime();
@@ -174,14 +183,23 @@ class TieringRunner {
 	}
 
 	/**
-	 * @return array{0: RemoteStore, 1: string}
+	 * The store, if files may be written to it now.
+	 *
+	 * @return array{0: RemoteStore, 1: string}|string the store and its id, or why it cannot be used
 	 */
-	private function openStore(): array {
-		$store = $this->stores->store();
-		$store->ping();
-		$storeId = $this->identity->assertMatches($store);
+	private function openStore(): array|string {
 		if ($this->settings->readOnlyStore()) {
-			throw new \RuntimeException('The store is configured read-only');
+			return 'the store is configured read-only';
+		}
+		try {
+			$store = $this->stores->store();
+			$store->ping();
+			$storeId = $this->identity->assertMatches($store);
+		} catch (StoreUnavailableException $e) {
+			$this->stores->markDown($e->getMessage());
+			return 'cold storage unreachable: ' . $e->getMessage();
+		} catch (\Throwable $e) {
+			return 'cold storage not usable: ' . $e->getMessage();
 		}
 		return [$store, $storeId];
 	}
