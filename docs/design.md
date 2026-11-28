@@ -658,8 +658,9 @@ problem is resolved.
 ### 10.4 Disaster recovery
 
 - **Database lost or restored from an older backup** — placeholders carry
-  their object identity; `occ nctier:sweep` rebuilds the index and the object
-  table.
+  their object identity; `occ nctier:sweep` rebuilds the object table, and
+  the next tiering run indexes the cold files it finds in users' files
+  again instead of uploading them.
 - **Server lost completely** — the store keeps a daily manifest (path, user,
   size, mtime, SHA-256, object key) of the cold files the index knows,
   leaving out files changed since they were tiered. `tools/nctier-restore.py`

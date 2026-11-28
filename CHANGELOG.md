@@ -51,6 +51,10 @@ versions with a suffix such as `-beta.1` are pre-releases.
   check, also when it only rebooted. They are now notified once it has been
   offline for 30 minutes. The notification about damaged placeholders now
   names one of them, so that it can be found.
+- After a database restore, cold files were never indexed again: the
+  tiering run skipped their placeholders, so status counts and the
+  disaster-recovery manifest missed them. The run now indexes them again,
+  without uploading anything.
 - Asking an unreachable SFTP server for its host key left a PHP notice in
   the log next to the error shown on the admin page.
 - A tiering run failed with an exception when the store marker did not

@@ -69,7 +69,15 @@ class UploadService {
 			return Outcome::failed('damaged placeholder: ' . $e->getMessage());
 		}
 		if ($existing !== null) {
-			return Outcome::skipped('already a placeholder');
+			if ($existing->storeId !== $storeId) {
+				return Outcome::skipped('placeholder of another store');
+			}
+			// A cold file the index lost, e.g. after a database restore: index
+			// it again instead of uploading anything (design §7.1 step 2).
+			$now = $this->time->getTime();
+			$object = $this->objects->touchReference($existing, $now);
+			$this->index->put($fileId, $object->id, FileState::COLD, $file->storageId, $before['size'], $before['mtime'], 0, null, $now);
+			return Outcome::skipped('already a placeholder; indexed again');
 		}
 
 		if ($ensurePreviews) {
