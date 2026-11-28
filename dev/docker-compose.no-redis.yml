@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 VentumPhoenix
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Variant: no Redis. File locking then uses the database, and there is no
+# distributed cache: the offline circuit breaker and the access throttle
+# work without one.
+#
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.no-redis.yml dev/setup.sh
+
+services:
+  nextcloud:
+    depends_on: !override
+      prepare:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    environment: !override
+      MYSQL_HOST: db
+      MYSQL_DATABASE: nextcloud
+      MYSQL_USER: nextcloud
+      MYSQL_PASSWORD: nextcloud
+      NEXTCLOUD_ADMIN_USER: admin
+      NEXTCLOUD_ADMIN_PASSWORD: admin
+      NEXTCLOUD_TRUSTED_DOMAINS: "localhost nextcloud"
+      PHP_MEMORY_LIMIT: 1G

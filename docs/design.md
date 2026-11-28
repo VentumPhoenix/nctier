@@ -620,7 +620,11 @@ garbage collection or test objects.
 | tiering, recall, eviction, GC | pause |
 
 A circuit breaker in the distributed cache makes requests fail fast instead of
-each waiting for a TCP timeout. Health checks run every 5 minutes; when the
+each waiting for a TCP timeout. It closes after a minute, or as soon as a
+check succeeds. Without Redis or Memcached the distributed cache is the web
+server's APCu, which cron and `occ` do not share: a breaker opened by a web
+request then closes after the minute or with the connection test of the
+admin page, not with `occ nctier:store:test`. Health checks run every 5 minutes; when the
 store is offline for longer than 30 minutes, administrators are notified; a
 NAS that merely reboots is not worth a message.
 
@@ -841,7 +845,10 @@ Each run uses a random seed and prints it on failure;
 its length.
 
 CI runs unit tests and linting on every push, and the integration and
-end-to-end suites on every push to `main` and nightly.
+end-to-end suites on every push to `main` and nightly: with MariaDB, with
+PostgreSQL, with SQLite, and with MariaDB but without Redis (database
+locking, no distributed cache). [test-coverage.md](test-coverage.md) maps
+every behaviour of this document to the test that covers it.
 
 ---
 

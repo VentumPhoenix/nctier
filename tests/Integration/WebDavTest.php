@@ -413,13 +413,6 @@ final class WebDavTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * The NAS is reachable again. The web server's circuit breaker lives in
-	 * the distributed cache, which this process does not share (with
-	 * PHPUNIT_RUN, Nextcloud gives the test process its own in-memory
-	 * caches), so clear it the way an administrator would: with a successful
-	 * occ nctier:store:test.
-	 */
-	/**
 	 * Does an older version of the file hold exactly $content?
 	 */
 	private function hasVersionWith(string $uid, string $path, string $content): bool {
@@ -453,9 +446,24 @@ final class WebDavTest extends IntegrationTestCase {
 		return ['used' => $used[1] ?? '', 'available' => $available[1] ?? ''];
 	}
 
+	/**
+	 * The NAS is reachable again. The web server's circuit breaker lives in
+	 * the distributed cache, which this process does not share (with
+	 * PHPUNIT_RUN, Nextcloud gives the test process its own in-memory
+	 * caches), so clear it the way an administrator would: with a successful
+	 * occ nctier:store:test, which reaches Redis, and with the connection
+	 * test of the admin page, which runs in the web server and so also
+	 * reaches a breaker kept in APCu when there is no Redis.
+	 */
 	private function nasIsBack(): void {
 		$this->stores->markUp();
 		$this->occ('nctier:store:test');
+		$admin = $this->createUser();
+		Server::get(\OCP\IGroupManager::class)->get('admin')?->addUser(Server::get(IUserManager::class)->get($admin));
+		$response = $this->request('POST', self::BASE . '/index.php/apps/nctier/api/store/test', $admin, '{}',
+			['OCS-APIREQUEST' => 'true', 'Accept' => 'application/json', 'Content-Type' => 'application/json']);
+		self::assertSame(200, $response['status'], $response['body']);
+		self::assertStringContainsString('"ok":true', $response['body']);
 	}
 
 	/**

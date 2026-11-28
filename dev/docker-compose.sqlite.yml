@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 VentumPhoenix
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Variant: SQLite, as small installations often use.
+#
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.sqlite.yml dev/setup.sh
+
+services:
+  nextcloud:
+    depends_on: !override
+      prepare:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+    environment: !override
+      SQLITE_DATABASE: nextcloud
+      NEXTCLOUD_ADMIN_USER: admin
+      NEXTCLOUD_ADMIN_PASSWORD: admin
+      NEXTCLOUD_TRUSTED_DOMAINS: "localhost nextcloud"
+      REDIS_HOST: redis
+      PHP_MEMORY_LIMIT: 1G

@@ -158,6 +158,19 @@ crashes and NAS outages and checks the data-safety invariants after every
 step. A failure prints its seed; replay it with
 `NCTIER_MODEL_SEED=<seed> dev/test-integration.sh --filter ModelBasedTest`.
 
+The environment runs MariaDB and Redis. CI also runs the integration tests
+with PostgreSQL, with SQLite and without Redis; locally, start from scratch
+with one of the variants:
+
+```bash
+docker compose -f dev/docker-compose.yml down -v
+export COMPOSE_PATH_SEPARATOR=: COMPOSE_FILE=docker-compose.yml:docker-compose.postgres.yml
+dev/setup.sh && dev/test-integration.sh    # or .sqlite.yml, .no-redis.yml
+```
+
+[docs/test-coverage.md](docs/test-coverage.md) lists every behaviour of the
+design with the test that covers it.
+
 ## License
 
 AGPL-3.0-or-later. See [LICENSE](LICENSE).

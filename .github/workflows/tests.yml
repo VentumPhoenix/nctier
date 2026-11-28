@@ -53,9 +53,21 @@ jobs:
         run: python3 tools/test_nctier_restore.py -v
 
   integration:
-    name: Integration (Nextcloud 31, MariaDB, SFTP, S3)
+    name: Integration (Nextcloud 31, ${{ matrix.variant.name }}, SFTP, S3)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The same suite against the databases and cache set-ups Nextcloud
+        # installations use; dev/docker-compose.*.yml change the environment.
+        variant:
+          - { name: MariaDB, compose: "docker-compose.yml" }
+          - { name: PostgreSQL, compose: "docker-compose.yml:docker-compose.postgres.yml" }
+          - { name: SQLite, compose: "docker-compose.yml:docker-compose.sqlite.yml" }
+          - { name: "MariaDB without Redis", compose: "docker-compose.yml:docker-compose.no-redis.yml" }
+    env:
+      COMPOSE_FILE: ${{ matrix.variant.compose }}
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
