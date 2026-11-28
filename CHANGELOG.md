@@ -19,6 +19,11 @@ versions with a suffix such as `-beta.1` are pre-releases.
   back was only logged. It is now marked missing like an audit finding:
   tiering and garbage collection pause, administrators see the problem and
   `occ nctier:audit` names the affected files.
+- `occ nctier:recall --all` brought back only the files the index knew.
+  Copies, trash bin items and versions stayed cold, so after disabling the
+  app they could not be opened. It now walks every home folder, keeps the
+  minimum free space, switches tiering off, and confirms with a sweep that
+  no cold file is left before saying the app can be disabled.
 
 ## 0.1.0-beta.1 — 2026-11-28
 

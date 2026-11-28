@@ -645,7 +645,19 @@ NAS dataset is part of the backup scope.
 
 ### 10.5 Removing the app
 
-`occ nctier:recall --all` brings every file back (with a free-space check).
+`occ nctier:recall --all` prepares the removal:
+
+1. It walks every user's home directory and finds every placeholder, also in
+   the trash bin and in versions. The index is not enough: it does not know
+   copies, trash bin items or versions (P3).
+2. It refuses to start unless all of them fit on the local disk with the
+   minimum free space to spare.
+3. It switches tiering off, so that nothing goes cold again, and brings
+   every file back with the usual checks.
+4. It runs a sweep over every location where placeholders can exist, and
+   reports success only if the sweep is complete and found none. Anything
+   left, such as a placeholder moved into a group folder, is listed by path.
+
 Only then can the app be disabled safely. If the app is disabled while
 placeholders exist, no data is lost, but cold files cannot be opened (they
 show the placeholder notice) until the app is enabled again. Nextcloud

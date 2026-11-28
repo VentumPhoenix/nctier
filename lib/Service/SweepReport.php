@@ -22,6 +22,8 @@ final class SweepReport {
 	public int $staleIndexRows = 0;
 	public int $unverifiedIndexRows = 0;
 	public int $tempFilesRemoved = 0;
+	/** @var list<string> paths of the first placeholders found */
+	public array $placeholderSample = [];
 	/** @var list<string> */
 	public array $damaged = [];
 	/** @var list<string> */

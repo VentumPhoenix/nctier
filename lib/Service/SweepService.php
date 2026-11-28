@@ -234,6 +234,9 @@ class SweepService {
 				}
 				$report->placeholders++;
 				$report->placeholderBytes += $placeholder->size;
+				if (count($report->placeholderSample) < 20) {
+					$report->placeholderSample[] = $path;
+				}
 				if ($placeholder->storeId !== $storeId) {
 					$report->foreignPlaceholders++;
 					continue;

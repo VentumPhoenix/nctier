@@ -138,8 +138,10 @@ and the admin page lists them.
   [`tools/nctier-restore.py`](tools/nctier-restore.py) rebuilds a folder
   tree from it, directly on the NAS, without Nextcloud (SFTP and local
   stores; Python 3 standard library only).
-- **Removing nctier**: `occ nctier:recall --all` first. Update nctier before
-  updating Nextcloud: while the app is disabled, cold files cannot be opened.
+- **Removing nctier**: `occ nctier:recall --all` first. It switches tiering
+  off, brings back every cold file (also in the trash bin and in versions)
+  and tells you when nothing is left. Update nctier before updating
+  Nextcloud: while the app is disabled, cold files cannot be opened.
 
 ## Development
 
