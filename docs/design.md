@@ -741,22 +741,35 @@ Data safety is only as good as its tests. Four layers:
    (`tier.before_rename`, `recall.after_download`, …). Tests crash the
    operation at each point and assert that recovery converges with no data
    loss.
-4. **End-to-end tests** (Docker Compose: Nextcloud 31, MariaDB/PostgreSQL,
-   Redis, MinIO, two SFTP servers — one with shell access, one SFTP-only):
-   WebDAV uploads and downloads with hash comparison, NAS offline (stopped and
-   network-partitioned), previews and uploads while offline, recall, GC with
-   short retention, database restore, app disable and re-enable.
+4. **End-to-end tests over HTTP** (Docker Compose: Nextcloud 31, MariaDB,
+   Redis, RustFS as the S3 server, two SFTP servers — one with shell access,
+   one SFTP-only). The tests talk to the container's web server the way sync
+   clients and browsers do: WebDAV `PROPFIND` (ETag, size, mtime, file id of
+   files and their folders unchanged through tiering, recall and eviction),
+   downloads and range requests compared byte for byte, `503` while the NAS
+   is offline while listing, uploads, edits and deletes keep working, share
+   recipients and public links. Every store implementation also passes the
+   same contract tests against the real servers.
 
-A **model-based randomised test** runs random sequences of create, overwrite,
-append, rename, copy, delete, restore, version restore, tier, recall, evict,
-sweep, GC and store offline/online. After every step it checks these
-invariants:
+A **model-based randomised test** (`tests/Integration/ModelBasedTest.php`)
+runs random sequences of create, overwrite, append, rename, copy, delete,
+restore from the trash bin, version restore, tier, recall, evict, sweep and
+GC with zero retention, a lost index, crashes at the fault points and the
+store going offline and online. A model records what every file must
+contain. After every step it checks these invariants:
 
 - every file reads back exactly the expected bytes, or fails cleanly while
   offline
-- every placeholder's object exists
-- no referenced object is ever trashed
-- file ids, sizes, mtimes and ETags are unchanged by tiering operations
+- every placeholder anywhere (files, trash bin, versions) has its object on
+  the store, recorded as present, so no referenced object is ever trashed
+- a version only ever holds content its file really had
+- file ids, sizes, mtimes and ETags are unchanged by tiering operations, even
+  when they crash
+- no temporary files are left behind
+
+Each run uses a random seed and prints it on failure;
+`NCTIER_MODEL_SEED=<seed>` replays the sequence, `NCTIER_MODEL_STEPS` sets
+its length.
 
 CI runs unit tests and linting on every push, and the integration and
 end-to-end suites on every push to `main` and nightly.
