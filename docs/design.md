@@ -548,22 +548,31 @@ store is offline for longer than a threshold, administrators are notified.
 
 | Job | Interval | Work |
 |---|---|---|
-| Tier | 15 min (inside window) | uploads (HOT → CACHED), within budgets |
-| Evict | 15 min | settled uploads, cache TTL and budget (CACHED → COLD) |
-| Recall | 5 min | drain the recall queue |
-| Sweep | weekly (checked daily) | sweep → GC → trash purge → audit |
-| Health | 5 min | store reachability, marker, disk space, alerts |
-| Housekeeping | daily | manifest, stale temp files, orphaned uploads, log pruning |
+| `TierJob` | 15 min | uploads (HOT → CACHED) and evictions (CACHED → COLD) within the time window and budgets |
+| `RecallJob` | 5 min | drain the recall queue, with growing retry delays |
+| `MaintenanceJob` | daily | sweep and GC weekly, audit weekly, manifest and log pruning daily |
+| `HealthJob` | 5 min | store reachability and marker, environment, disk space; administrator notifications |
 
 All heavy jobs hold a database lease, so overlapping cron runs or background
 workers never run the same job twice. Nextcloud must use system cron.
 
+Administrators get a Nextcloud notification when a problem appears (store
+offline, marker mismatch, missing objects, damaged placeholders, incomplete or
+overdue sweeps, low disk space). The notification is withdrawn once the
+problem is resolved.
+
 ### 10.3 Commands
 
-`occ nctier:status`, `nctier:store:configure`, `nctier:store:test`,
-`nctier:store:init`, `nctier:tier [--dry-run]`, `nctier:recall <path>|--all`,
-`nctier:evict`, `nctier:sweep [--gc]`, `nctier:audit`,
-`nctier:inspect <path>`, `nctier:verify <path>`, `nctier:manifest`.
+| Command | Purpose |
+|---|---|
+| `nctier:status [--output=json]` | configuration, store state, counts |
+| `nctier:store:configure`, `nctier:store:test`, `nctier:store:init [--adopt]` | set up the cold storage |
+| `nctier:tier [--dry-run] [--force] [--user] [--max-files] [--max-bytes]` | run the tiering pipeline now |
+| `nctier:evict` | run evictions now |
+| `nctier:recall <path>…  \| --file-id … \| --all` | bring files back |
+| `nctier:inspect <path>` | tiering state, placeholder header, object, history |
+| `nctier:sweep [--gc] [--dry-run] [--confirm-instance]` | sweep and garbage collection |
+| `nctier:audit` | compare the store with the database |
 
 ### 10.4 Disaster recovery
 

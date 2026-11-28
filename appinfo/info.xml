@@ -36,6 +36,12 @@ Nextcloud, its apps and all sync clients keep seeing every file exactly where it
 		<lib>openssl</lib>
 		<nextcloud min-version="31" max-version="31"/>
 	</dependencies>
+	<background-jobs>
+		<job>OCA\NcTier\BackgroundJob\TierJob</job>
+		<job>OCA\NcTier\BackgroundJob\RecallJob</job>
+		<job>OCA\NcTier\BackgroundJob\MaintenanceJob</job>
+		<job>OCA\NcTier\BackgroundJob\HealthJob</job>
+	</background-jobs>
 	<commands>
 		<command>OCA\NcTier\Command\Status</command>
 		<command>OCA\NcTier\Command\StoreConfigure</command>
