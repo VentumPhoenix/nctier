@@ -9,12 +9,18 @@ declare(strict_types=1);
 
 namespace OCA\NcTier\Tests\Integration;
 
+use OCA\NcTier\Db\FileIndex;
+use OCA\NcTier\Db\ObjectRepository;
+use OCA\NcTier\Db\ObjectRow;
 use OCA\NcTier\Placeholder\Placeholder;
+use OCA\NcTier\Service\GcReport;
+use OCA\NcTier\Service\Maintenance;
 use OCA\NcTier\Service\PlaceholderProvider;
 use OCA\NcTier\Service\RunOptions;
 use OCA\NcTier\Service\Settings;
 use OCA\NcTier\Service\StoreIdentity;
 use OCA\NcTier\Service\StoreProvider;
+use OCA\NcTier\Service\SweepReport;
 use OCA\NcTier\Service\TieringRunner;
 use OCA\NcTier\Storage\TieringWrapper;
 use OCA\NcTier\Store\StoreConfig;
@@ -131,7 +137,39 @@ abstract class IntegrationTestCase extends TestCase {
 	 * Path of a placeholder's object in the local test store.
 	 */
 	protected function objectPath(Placeholder $placeholder): string {
-		return $this->storeDir . '/' . \OCA\NcTier\Store\ObjectPaths::object($placeholder->objectKey);
+		return $this->objectPathOfKey($placeholder->objectKey);
+	}
+
+	protected function objectPathOfKey(string $key): string {
+		return $this->storeDir . '/' . \OCA\NcTier\Store\ObjectPaths::object($key);
+	}
+
+	/**
+	 * The object the index currently assigns to a file (cached or cold).
+	 */
+	protected function objectOfFile(int $fileId): ObjectRow {
+		$row = Server::get(FileIndex::class)->get($fileId);
+		self::assertNotNull($row, 'File ' . $fileId . ' has no index row');
+		$object = Server::get(ObjectRepository::class)->find($row->objectId);
+		self::assertNotNull($object);
+		return $object;
+	}
+
+	/**
+	 * One sweep followed by garbage collection, the way MaintenanceJob runs
+	 * them.
+	 *
+	 * @return array{0: SweepReport, 1: GcReport}
+	 */
+	protected function sweepAndCollect(): array {
+		// Timestamps have one-second resolution, and the rules deliberately
+		// treat "same second" as "cannot tell which came first" (keep).
+		usleep(1_100_000);
+		[$sweep, $gc] = Server::get(Maintenance::class)->sweepAndCollect(true, false);
+		self::assertNull($sweep->notRun, (string)$sweep->notRun);
+		self::assertNotNull($gc);
+		self::assertSame([], $gc->errors, 'Garbage collection errors');
+		return [$sweep, $gc];
 	}
 
 	protected function uploadOnly(): void {

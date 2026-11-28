@@ -13,11 +13,8 @@ use OCA\NcTier\Db\ObjectRepository;
 use OCA\NcTier\Db\ObjectState;
 use OCA\NcTier\Placeholder\Placeholder;
 use OCA\NcTier\Service\AuditService;
-use OCA\NcTier\Service\GcReport;
-use OCA\NcTier\Service\Maintenance;
 use OCA\NcTier\Service\RecallService;
 use OCA\NcTier\Service\RunOptions;
-use OCA\NcTier\Service\SweepReport;
 use OCA\NcTier\Service\TieringRunner;
 use OCA\NcTier\Store\ObjectPaths;
 use OCP\EventDispatcher\IEventDispatcher;
@@ -275,20 +272,6 @@ final class GarbageCollectionTest extends IntegrationTestCase {
 			[, $gc] = $this->sweepAndCollect();
 			self::assertSame(0, $gc->trashed);
 		}
-	}
-
-	/**
-	 * @return array{0: SweepReport, 1: GcReport}
-	 */
-	private function sweepAndCollect(): array {
-		// Timestamps have one-second resolution, and the rules deliberately
-		// treat "same second" as "cannot tell which came first" (keep).
-		usleep(1_100_000);
-		[$sweep, $gc] = Server::get(Maintenance::class)->sweepAndCollect(true, false);
-		self::assertNull($sweep->notRun, (string)$sweep->notRun);
-		self::assertNotNull($gc);
-		self::assertSame([], $gc->errors, 'Garbage collection errors');
-		return [$sweep, $gc];
 	}
 
 	private function coldFile(string $uid, string $path, ?string $content = null): Placeholder {
