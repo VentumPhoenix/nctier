@@ -181,16 +181,19 @@ class FileIndex {
 	 * @return array<string, array{count: int, bytes: int}> keyed by state name
 	 */
 	public function statistics(): array {
+		// Only files that still exist: rows of deleted files stay until the
+		// next sweep removes them, and must not count towards the cache budget.
 		$qb = $this->db->getQueryBuilder();
-		$qb->select('state')
-			->selectAlias($qb->func()->count('fileid'), 'n')
-			->selectAlias($qb->func()->sum('local_size'), 'bytes')
-			->from(self::TABLE)
-			->groupBy('state');
+		$qb->select('i.state')
+			->selectAlias($qb->func()->count('i.fileid'), 'files')
+			->selectAlias($qb->func()->sum('i.local_size'), 'bytes')
+			->from(self::TABLE, 'i')
+			->innerJoin('i', 'filecache', 'f', $qb->expr()->eq('f.fileid', 'i.fileid'))
+			->groupBy('i.state');
 		$result = $qb->executeQuery();
 		$stats = [];
 		while ($row = $result->fetch()) {
-			$stats[FileState::name((int)$row['state'])] = ['count' => (int)$row['n'], 'bytes' => (int)$row['bytes']];
+			$stats[FileState::name((int)$row['state'])] = ['count' => (int)$row['files'], 'bytes' => (int)$row['bytes']];
 		}
 		$result->closeCursor();
 		return $stats;

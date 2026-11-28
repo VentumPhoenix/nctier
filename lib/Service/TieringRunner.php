@@ -135,28 +135,43 @@ class TieringRunner {
 			$now = $this->time->getTime();
 			$overBudget = $this->cachedBytes() - $this->settings->cacheBudgetBytes();
 			$processed = 0;
-			$after = 0;
-			while (true) {
-				$rows = $this->index->findSettledCached($now - $settle, self::PAGE, $after);
-				if ($rows === []) {
-					break;
+			$evict = function (FileRow $row) use ($store, $storeId, $settle, $deep, $report, $options, &$processed, &$overBudget): bool {
+				if ($options->maxFiles !== null && $processed >= $options->maxFiles) {
+					return false;
 				}
+				$processed++;
+				$outcome = $this->safely(fn (): Outcome => $this->evictions->evict($row, $store, $storeId, $settle, $deep), 'file ' . $row->fileId);
+				$report->count($outcome);
+				if ($outcome->isDone()) {
+					$overBudget -= $row->localSize;
+				}
+				$options->say(sprintf('evict file %d: %s', $row->fileId, $outcome));
+				$this->locks->renew('evict', self::LEASE_TTL);
+				return true;
+			};
+
+			// 1. Files due by policy or by the cache TTL.
+			/** @var list<array{0: FileRow, 1: int}> $kept settled files kept for now, with their last use */
+			$kept = [];
+			$after = 0;
+			while (($rows = $this->index->findSettledCached($now - $settle, self::PAGE, $after)) !== []) {
 				foreach ($rows as $row) {
 					$after = $row->fileId;
-					if ($options->maxFiles !== null && $processed >= $options->maxFiles) {
-						return $report;
+					if ($this->isEvictable($row, $now)) {
+						if (!$evict($row)) {
+							return $report;
+						}
+					} elseif ($overBudget > 0) {
+						$kept[] = [$row, $this->lastUse($row)];
 					}
-					if (!$this->isEvictable($row, $now) && $overBudget <= 0) {
-						continue;
-					}
-					$processed++;
-					$outcome = $this->safely(fn (): Outcome => $this->evictions->evict($row, $store, $storeId, $settle, $deep), 'file ' . $row->fileId);
-					$report->count($outcome);
-					if ($outcome->isDone()) {
-						$overBudget -= $row->localSize;
-					}
-					$options->say(sprintf('evict file %d: %s', $row->fileId, $outcome));
-					$this->locks->renew('evict', self::LEASE_TTL);
+				}
+			}
+
+			// 2. Still over the cache budget: the least recently used go first.
+			usort($kept, static fn (array $a, array $b): int => $a[1] <=> $b[1]);
+			foreach ($kept as [$row]) {
+				if ($overBudget <= 0 || !$evict($row)) {
+					break;
 				}
 			}
 		} finally {
@@ -169,6 +184,10 @@ class TieringRunner {
 	 * Uploaded files are evicted once settled unless a user read them since;
 	 * recalled files after the cache TTL since their last read.
 	 */
+	private function lastUse(FileRow $row): int {
+		return max($this->access->lastAccess($row->fileId) ?? 0, $row->cachedAt ?? 0);
+	}
+
 	private function isEvictable(FileRow $row, int $now): bool {
 		$lastAccess = $this->access->lastAccess($row->fileId);
 		if ($row->cachedAt === null) {

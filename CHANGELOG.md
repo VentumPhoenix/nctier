@@ -51,6 +51,11 @@ versions with a suffix such as `-beta.1` are pre-releases.
   check, also when it only rebooted. They are now notified once it has been
   offline for 30 minutes. The notification about damaged placeholders now
   names one of them, so that it can be found.
+- Over the cache budget, files were evicted in the order of their file
+  ids, so a file just opened could go before one unused for weeks. The
+  least recently used go first now, as the design says. Files deleted
+  since the last sweep no longer count towards the budget, which made it
+  evict more than needed.
 - After a database restore, cold files were never indexed again: the
   tiering run skipped their placeholders, so status counts and the
   disaster-recovery manifest missed them. The run now indexes them again,
