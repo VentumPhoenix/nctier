@@ -826,7 +826,8 @@ Data safety is only as good as its tests. Four layers:
 
 A **model-based randomised test** (`tests/Integration/ModelBasedTest.php`)
 runs random sequences of create, overwrite, append, rename, copy, delete,
-restore from the trash bin, version restore, tier, recall, evict, sweep and
+restore from the trash bin, version restore, a second user copying files
+out of a share and deleting those copies, tier, recall, evict, sweep and
 GC with zero retention, a lost index, crashes at the fault points and the
 store going offline and online. A model records what every file must
 contain. After every step it checks these invariants:

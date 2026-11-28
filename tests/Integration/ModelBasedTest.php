@@ -35,7 +35,8 @@ use OCP\Server;
  * Model-based randomised test (design §15).
  *
  * Runs a random sequence of what users do (create, overwrite, append,
- * rename, copy, delete, restore from the trash bin, restore a version) mixed
+ * rename, copy, delete, restore from the trash bin, restore a version, and a
+ * second user copying from a share and deleting those copies) mixed
  * with everything nctier does (tier, recall, evict, sweep and garbage
  * collection with zero retention), plus crashes at fault points, a lost
  * index and the NAS going offline. A simple model remembers what every file
@@ -63,12 +64,16 @@ final class ModelBasedTest extends IntegrationTestCase {
 	];
 	private const WEIGHTS = [
 		'create' => 14, 'overwrite' => 6, 'append' => 4, 'age' => 8, 'rename' => 6, 'copy' => 6,
-		'delete' => 6, 'restore' => 4, 'rollback' => 4,
+		'delete' => 6, 'restore' => 4, 'rollback' => 4, 'take-copy' => 4, 'drop-copy' => 2,
 		'tier' => 14, 'recall' => 6, 'evict' => 4, 'gc' => 5, 'lose-index' => 1, 'nas' => 3,
 	];
 
 	private string $uid;
 	private IUser $user;
+	/** The owner shares the model folder with this user, who keeps copies. */
+	private string $friend;
+	/** @var array<string, string> path in the friend's files => expected content */
+	private array $friendFiles = [];
 	/** @var array<string, string> path => expected content */
 	private array $files = [];
 	/** @var array<string, array<string, true>> path => SHA-256 of every content the file ever had */
@@ -107,6 +112,14 @@ final class ModelBasedTest extends IntegrationTestCase {
 		foreach (self::DIRS as $dir) {
 			$this->userFolder($this->uid)->newFolder($dir);
 		}
+		$this->friend = $this->createUser();
+		// Full permissions: a copy out of a read-only share keeps the share's
+		// permissions in Nextcloud, and the friend could not delete it.
+		$shares = Server::get(\OCP\Share\IManager::class);
+		$share = $shares->newShare();
+		$share->setNode($this->userFolder($this->uid)->get('model'))->setShareType(\OCP\Share\IShare::TYPE_USER)
+			->setSharedWith($this->friend)->setSharedBy($this->uid)->setPermissions(\OCP\Constants::PERMISSION_ALL);
+		$shares->createShare($share);
 		$this->online = $this->stores->config();
 
 		$step = 0;
@@ -147,6 +160,8 @@ final class ModelBasedTest extends IntegrationTestCase {
 			'delete' => $this->delete(),
 			'restore' => $this->restore(),
 			'rollback' => $this->rollback(),
+			'take-copy' => $this->takeCopy(),
+			'drop-copy' => $this->dropCopy(),
 			'tier' => $this->tierStep(),
 			'recall' => $this->recallStep(),
 			'evict' => $this->evictStep(),
@@ -314,6 +329,49 @@ final class ModelBasedTest extends IntegrationTestCase {
 		$this->files[$path] = $content;
 	}
 
+	/**
+	 * The friend copies a file from the shared folder into their own files.
+	 * A cold file arrives as a placeholder that needs the owner's object.
+	 */
+	private function takeCopy(): void {
+		$path = $this->anyFile();
+		if ($path === null || count($this->friendFiles) >= self::MAX_FILES) {
+			return;
+		}
+		$target = 'kept/' . bin2hex(random_bytes(3)) . '.jpg';
+		$this->log[] = sprintf('friend copies %s (%s) to %s', $path, $this->describe($path), $target);
+		$this->loginAsUser($this->friend);
+		try {
+			if (!$this->userFolder($this->friend)->nodeExists('kept')) {
+				$this->userFolder($this->friend)->newFolder('kept');
+			}
+			$this->file($this->friend, $path)->copy($this->userFolder($this->friend)->getPath() . '/' . $target);
+		} finally {
+			$this->loginAsUser($this->uid);
+		}
+		$this->friendFiles[$target] = $this->files[$path];
+	}
+
+	/**
+	 * The friend deletes one of their copies for good.
+	 */
+	private function dropCopy(): void {
+		if ($this->friendFiles === []) {
+			$this->log[] = 'friend drops a copy: none';
+			return;
+		}
+		$paths = array_keys($this->friendFiles);
+		$path = $paths[mt_rand(0, count($paths) - 1)];
+		$this->log[] = 'friend deletes ' . $path . ' for good';
+		$this->loginAsUser($this->friend);
+		try {
+			$this->deletePermanently($this->friend, $path);
+		} finally {
+			$this->loginAsUser($this->uid);
+		}
+		unset($this->friendFiles[$path]);
+	}
+
 	// ------------------------------------------------------------------
 	// What nctier does, sometimes with a crash at a fault point.
 	// ------------------------------------------------------------------
@@ -437,10 +495,30 @@ final class ModelBasedTest extends IntegrationTestCase {
 			self::assertTrue($read === $content, 'Content of ' . $path . ' (' . $this->describe($path) . ') differs from the model');
 		}
 
+		foreach ($this->friendFiles as $path => $content) {
+			$file = $this->file($this->friend, $path);
+			try {
+				$read = $file->getContent();
+			} catch (\Throwable $e) {
+				self::assertTrue($this->offline && $this->placeholderOf($file) !== null, 'Only cold copies may fail to read, and only while the NAS is offline: ' . $path . ': ' . $e->getMessage());
+				continue;
+			}
+			self::assertTrue($read === $content, 'Content of the friend\'s ' . $path . ' differs from the model');
+		}
+
 		// Every placeholder anywhere has its object on the store.
+		foreach ([$this->uid, $this->friend] as $owner) {
+			$this->checkPlaceholdersOf($owner);
+		}
+	}
+
+	private function checkPlaceholdersOf(string $owner): void {
 		$placeholders = Server::get(PlaceholderProvider::class)->files();
 		$objects = Server::get(ObjectRepository::class);
-		$userDir = rtrim(Server::get(IConfig::class)->getSystemValueString('datadirectory'), '/') . '/' . $this->uid;
+		$userDir = rtrim(Server::get(IConfig::class)->getSystemValueString('datadirectory'), '/') . '/' . $owner;
+		if (!is_dir($userDir)) {
+			return;
+		}
 		$iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($userDir, \FilesystemIterator::SKIP_DOTS));
 		foreach ($iterator as $entry) {
 			/** @var \SplFileInfo $entry */
@@ -453,7 +531,7 @@ final class ModelBasedTest extends IntegrationTestCase {
 				continue;
 			}
 			$this->placeholdersSeen++;
-			$where = substr($entry->getPathname(), strlen($userDir) + 1);
+			$where = $owner . '/' . substr($entry->getPathname(), strlen($userDir) + 1);
 			$object = $this->storeDir . '/' . ObjectPaths::object($placeholder->objectKey);
 			self::assertFileExists($object, 'The object of placeholder ' . $where . ' is gone from the store');
 			self::assertSame($placeholder->size, filesize($object), 'Object size of ' . $where);
