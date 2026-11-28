@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 188 scenarios below, 79 are covered, 21 partial and 88 missing; 37
+Of the 190 scenarios below, 85 are covered, 21 partial and 84 missing; 33
 of the open ones are P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
@@ -199,10 +199,11 @@ Fix them along with the tests.
 | Time window, including one across midnight, in the configured time zone | missing | | P2 |
 | Upload and download bandwidth limits applied to real transfers | partial | `ThrottleAndHashingTest` (unit) only | P3 |
 | Maximum bytes per run; `--max-files`, `--max-bytes`, `--user` | missing | | P2 |
-| Self-test refuses tiering with server-side encryption | missing | | P1 |
-| Self-test refuses tiering without sparse-file support | missing | only the "ok" result is checked | P1 |
-| Self-test refuses object storage as primary storage | missing | | P1 |
-| Self-test warnings: no system cron, file locking off, no distributed cache | missing | | P3 |
+| Self-test refuses tiering with server-side encryption | covered | `EnvironmentChecksTest::testServerSideEncryptionIsRefused`, `testTieringStopsWhileServerSideEncryptionIsEnabled` | |
+| Self-test refuses tiering without sparse-file support | covered | `EnvironmentChecksTest::testFileSystemWithoutSparseFilesIsRefused` (mocked allocation) | |
+| Self-test refuses object storage as primary storage | covered | `EnvironmentChecksTest::testObjectStorageAsPrimaryStorageIsRefused` (mocked configuration) | |
+| Self-test refuses an unwritable data directory | covered | `EnvironmentChecksTest::testUnwritableDataDirectoryIsRefused` | |
+| Self-test warnings: no system cron, file locking off, no distributed cache | covered | `EnvironmentChecksTest::testWeakerSetupsOnlyWarn` | |
 | `--force` skips mode and time window but never the safety checks | covered | `GarbageCollectionTest::testTieringPausesWhileObjectsAreMissing` | |
 
 ## §9 References and garbage collection
@@ -316,7 +317,8 @@ Fix them along with the tests.
 | A share recipient writes to a shared cold file | missing | | P2 |
 | Group folders serve placeholders that were moved there | missing | | P2 |
 | End-to-end encrypted files are excluded by the default MIME filter | missing | | P3 |
-| Server-side encryption enabled after files went cold: tiering stops, cold files stay readable | missing | | P1 |
+| Server-side encryption enabled after files went cold: tiering stops, also with `--force`, the problem is shown, tiering resumes once it is off | covered | `EnvironmentChecksTest::testTieringStopsWhileServerSideEncryptionIsEnabled` (encryption flag only) | |
+| ... and cold files stay readable with the encryption app really enabled | missing | needs an instance with an encryption module | P2 |
 
 ## §14 Failure modes
 
@@ -335,7 +337,7 @@ Each row of the design's failure table, and where it is covered above.
 | Wrong or foreign store configured | covered | §5 |
 | Instance cloned | covered | §9; the way out (`--confirm-instance`) is missing |
 | Bug in reference tracking | covered | §9, `ModelBasedTest` |
-| No sparse-file support | missing | §8 self-test |
+| No sparse-file support | covered | §8 self-test |
 
 ## Cross-cutting
 

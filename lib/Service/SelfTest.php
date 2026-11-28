@@ -97,7 +97,7 @@ class SelfTest {
 		} finally {
 			fclose($handle);
 		}
-		$allocated = PlaceholderFile::allocatedBytes($probe);
+		$allocated = $this->allocatedBytes($probe);
 		@unlink($probe);
 		if ($allocated === null) {
 			return ['warning', 'Cannot determine whether the data directory supports sparse files'];
@@ -106,5 +106,13 @@ class SelfTest {
 			return ['error', 'The data directory does not support sparse files; placeholders would use full space.'];
 		}
 		return ['ok', 'The data directory supports sparse files'];
+	}
+
+	/**
+	 * Disk space a file really uses; tests replace it to stand in for a file
+	 * system without sparse files.
+	 */
+	protected function allocatedBytes(string $path): ?int {
+		return PlaceholderFile::allocatedBytes($path);
 	}
 }
