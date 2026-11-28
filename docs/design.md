@@ -545,11 +545,19 @@ it: no further local copy is replaced while the store is known to lose data.
 Recalls keep working. Objects on the store that the database does not know
 are reported, never deleted.
 
+The audit compares sizes, because listing the store is cheap and hashing
+every object is not. Damaged content of an object with the right size is
+caught when the object is read or recalled (the read fails, §5.5), and when
+it is verified again before an eviction, which also marks it missing.
+
 The audit names the files that need a missing object. There are two ways
 out:
 
 - **The object comes back** (restored from a NAS snapshot, a remount): the
-  next audit finds it with the right size and everything resumes.
+  next audit finds it intact — the right size, and the right hash where the
+  store can compute it remotely — and everything resumes. An object that
+  was marked missing because its content was wrong stays missing even if
+  its size is right.
 - **The data is lost for good**: the administrator deletes the affected files
   in Nextcloud, including their trash bin items and versions, runs a sweep
   and then `occ nctier:audit --forget-lost`. That marks a missing object as

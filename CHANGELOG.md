@@ -7,6 +7,15 @@
 All notable changes to nctier. Versions follow [Semantic Versioning](https://semver.org/);
 versions with a suffix such as `-beta.1` are pre-releases.
 
+## Unreleased
+
+### Fixed
+
+- An object that failed verification before an eviction (right size, wrong
+  content) was counted as found again by the next audit, which lifted the
+  warning and resumed tiering. The audit now verifies a reappearing object
+  the same way, including its hash where the store can compute it.
+
 ## 0.1.0-beta.1 — 2026-11-28
 
 First public beta, for Nextcloud 31.

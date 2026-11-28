@@ -12,8 +12,11 @@ namespace OCA\NcTier\Service;
 use OCA\NcTier\Db\EventLog;
 use OCA\NcTier\Db\FileIndex;
 use OCA\NcTier\Db\ObjectRepository;
+use OCA\NcTier\Db\ObjectRow;
 use OCA\NcTier\Db\ObjectState;
 use OCA\NcTier\Db\RunRepository;
+use OCA\NcTier\Store\RemoteStore;
+use OCA\NcTier\Store\VerificationFailedException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use Psr\Log\LoggerInterface;
 
@@ -74,17 +77,19 @@ class AuditService {
 				$report->affectedFiles[$object->objectKey] = $this->index->describeFilesOf($object->id, self::AFFECTED_FILES);
 				$this->logger->critical('Audit: remote object {key} is {problem}', ['app' => 'nctier', 'key' => $object->objectKey, 'problem' => $problem]);
 			}
+			$deep = $store->capabilities()->remoteHash;
 			foreach ($this->objects->iterateStore($storeId, ObjectState::MISSING) as $object) {
 				if (isset($justMarked[$object->id])) {
 					continue;
 				}
 				$size = $remote[$object->objectKey] ?? null;
 				unset($remote[$object->objectKey]);
-				if ($size === $object->size) {
+				$problem = $size === $object->size ? $this->intactProblem($store, $object, $deep) : 'still missing';
+				if ($problem === null) {
 					$this->objects->markFoundAgain($object->id);
 					$report->foundAgain++;
 				} else {
-					$report->problems[] = $object->objectKey . ': still missing';
+					$report->problems[] = $object->objectKey . ': ' . $problem;
 					$report->affectedFiles[$object->objectKey] = $this->index->describeFilesOf($object->id, self::AFFECTED_FILES);
 				}
 			}
@@ -100,6 +105,22 @@ class AuditService {
 			$this->runs->finish($runId, RunRepository::STATUS_FAILED, $report->toArray(), $e->getMessage(), $this->time->getTime());
 		}
 		return $report;
+	}
+
+	/**
+	 * A missing object that reappears with the right size counts as found
+	 * only if it passes the same check as before an eviction: an object
+	 * marked missing because its content was wrong must not come back just
+	 * because its size is right.
+	 */
+	private function intactProblem(RemoteStore $store, ObjectRow $object, bool $deep): ?string {
+		try {
+			$store->verify($object->objectKey, $object->size, $object->sha256, $object->md5, $deep);
+			return null;
+		} catch (VerificationFailedException $e) {
+			$this->logger->critical('Audit: remote object {key} is back but damaged: {message}', ['app' => 'nctier', 'key' => $object->objectKey, 'message' => $e->getMessage()]);
+			return 'present but damaged (' . $e->getMessage() . ')';
+		}
 	}
 
 	/**
