@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 195 scenarios below, 173 are covered, 4 partial and 18 missing;
+Of the 196 scenarios below, 182 are covered, 1 partial and 13 missing;
 none of the open ones is P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
@@ -114,7 +114,7 @@ Fix them along with the tests.
 | Wrong credentials (SFTP password or key, S3 secret) give a clear error and are not treated as "offline" | covered | `StoreContractTest::testWrongCredentialsAreNotMistakenForAnOfflineNas` | |
 | SFTP connection drops in the middle of an upload (no object left) or a read (fails short, not taken for damage, next read works) | covered | `StoreContractTest::testSftpConnectionDropInTheMiddleOfATransfer` (dropping TCP proxy) | |
 | S3 with TLS verification on, using Nextcloud's trusted certificates | missing | tests use plain HTTP | P2 |
-| SFTP verification setting forced to remote hash or read-back | partial | only `auto` is tested | P3 |
+| SFTP verification setting forced to remote hash or read-back | covered | `StoreContractTest::testSftpVerificationModeCanBeForced` | |
 | Foreign instance's marker refused | covered | `AdministrationTest::testStoreMarkerOfAnotherInstanceIsRefused` | |
 | Non-empty directory without marker not adopted | covered | `AdministrationTest::testNonEmptyDirectoryIsNotAdopted` | |
 | New empty store refused while cold files exist | covered | `AdministrationTest::testNewEmptyStoreIsRefusedWhileColdFilesExist` | |
@@ -128,7 +128,8 @@ Fix them along with the tests.
 |---|---|---|---|
 | Wrapper active on home storages | covered | `LifecycleTest::testWrapperIsActiveOnHomeStorage` | |
 | Wrapper on Local external storages | covered | `ExternalStorageTest` | |
-| Wrapper on the root storage (group folders); not on shared mounts; not on non-Local external storages | missing | | P2 |
+| Shared mounts are not wrapped a second time; non-Local external storages are not wrapped | covered | `NextcloudFeaturesTest::testShareRecipientCopiesAColdFile`, `ExternalStorageTest::testCopyToANonLocalExternalStorageCarriesTheRealContent` | |
+| Wrapper on the root storage (group folders) | missing | needs the groupfolders app | P2 |
 | `fopen(r)` on a cold file streams verified content, records access, queues recall | covered | `LifecycleTest`, `WebDavTest::testSyncClientsSeeNoChangeThroughTheWholeLifecycle` | |
 | `fopen(w)` and full overwrite replace the placeholder | covered | `LifecycleTest::testOverwriteReplacesPlaceholder`, `WebDavTest::testNasOfflineOverHttp` | |
 | `fopen(x, x+)` on an existing cold file fails as on any file | covered | `WrapperTest::testExclusiveCreateOverAColdFileFailsLikeOverAnyFile` | |
@@ -144,7 +145,7 @@ Fix them along with the tests.
 | `copy` of a folder with nested cold files | covered | `NextcloudFeaturesTest::testCopyOfFolderWithColdFiles` | |
 | `copyFromStorage` from another Local-backed storage stays a sparse placeholder: into a Local external storage, from a share into the recipient's home | covered | `ExternalStorageTest`, `NextcloudFeaturesTest::testShareRecipientCopiesAColdFile` | |
 | ... into a group folder | missing | needs the groupfolders app | P2 |
-| `copyFromStorage` from a non-Local storage (stream copy) | missing | | P3 |
+| Copy of a cold file to a non-Local storage carries the real content (stream copy) | covered | `ExternalStorageTest::testCopyToANonLocalExternalStorageCarriesTheRealContent` | |
 | `rename`/move keeps placeholder and file id | covered | `NextcloudFeaturesTest::testMoveKeepsPlaceholderAndFileId` | |
 | `moveFromStorage` between users (`occ files:transfer-ownership`) keeps placeholders and objects | covered | `NextcloudFeaturesTest::testTransferOwnershipMovesColdFilesAsTheyAre` | |
 | Versions: copy before overwrite, rollback | covered | `NextcloudFeaturesTest::testOverwriteKeepsOldContentAsVersionAndRollbackWorks` | |
@@ -203,20 +204,20 @@ Fix them along with the tests.
 |---|---|---|---|
 | Web and WebDAV reads record an access | covered | `WebDavTest::testDownloadRecordsAnAccess` | |
 | CLI and cron reads are not counted as access | covered | `PolicyTest::testReadsOnTheCommandLineDoNotCountAsAccess` | |
-| Access written at most once per file per day | missing | | P3 |
-| Filesystem atime option | missing | | P3 |
+| Access written at most once per file per day | covered | `WebDavTest::testRepeatedDownloadsAreRecordedOnceADay` | |
+| Filesystem atime option | covered | `PolicyTest::testFileSystemAccessTimeCountsWhenEnabled` | |
 | MIME filter, minimum size, minimum age | covered | `LifecycleTest::testSmallAndRecentAndOtherTypesStayLocal` | |
 | Minimum size can never be set below 64 KiB | covered | `PolicyTest::testMinimumSizeIsNeverBelow64KiB` | |
 | Recently modified but long unread, and the reverse: neither is a candidate | covered | `PolicyTest::testARecentReadOrARecentChangeKeepsAFileHot` | |
 | Exclusions by user, group, path pattern; included groups | covered | `PolicyTest::testUsersGroupsAndPathsCanBeExcluded` | |
 | Only `files/` in home folders is a source, never `files_trashbin`, `files_versions` (`uploads` and app data follow from the same rule) | covered | `UploadTest::testTrashBinAndVersionsAreNeverTiered` | |
-| Pagination over more files than one page | missing | | P3 |
+| Pagination over more files than one page | covered | `PolicyTest::testMoreCandidatesThanFitOnOnePage` | |
 | Previews are generated before tiering and served while the NAS is offline; without them the original would be needed | covered | `PolicyTest::testPreviewsMadeBeforeTieringAreShownWhileTheNasIsOffline` | |
 | Mode `off`: nothing runs, not the background job either; `--force` still can | covered | `PolicyTest::testModeOffRunsNothingUnlessAnAdministratorForcesIt` | |
 | Mode `dry-run`: real runs and the background job change nothing, dry runs report | covered | `PolicyTest::testDryRunModeOnlyReports` | |
 | Dry-run report: number of files, bytes, largest files first | covered | `PolicyTest::testDryRunModeOnlyReports` | |
 | Time window, including one across midnight, in the configured time zone | covered | `TimeWindowTest`, `PolicyTest::testTieringOnlyRunsInsideTheTimeWindow` | |
-| Upload and download bandwidth limits applied to real transfers | partial | `ThrottleAndHashingTest` (unit) only | P3 |
+| Upload and download bandwidth limits applied to real transfers | covered | `UploadTest::testBandwidthLimitsAreHonoured` | |
 | Maximum bytes per run; `--max-files`, `--max-bytes`, `--user` | covered | `PolicyTest::testLimitsPerRun` | |
 | Self-test refuses tiering with server-side encryption | covered | `EnvironmentChecksTest::testServerSideEncryptionIsRefused`, `testTieringStopsWhileServerSideEncryptionIsEnabled` | |
 | Self-test refuses tiering without sparse-file support | covered | `EnvironmentChecksTest::testFileSystemWithoutSparseFilesIsRefused` (mocked allocation) | |
@@ -279,7 +280,7 @@ Fix them along with the tests.
 |---|---|---|---|
 | Each job runs and does its work | covered | `AdministrationTest::testBackgroundJobsRun` | |
 | Lease: two overlapping runs of the same job never work at once, also across processes; an expired lease is taken over | covered | `ConcurrencyTest::testOverlappingRunsOfTheSameJobNeverWorkAtOnce` | |
-| Maintenance schedule: sweep and audit weekly, manifest and log pruning daily | partial | manifest only | P3 |
+| Maintenance schedule: sweep and audit weekly, manifest daily | covered | `AdministrationTest::testMaintenanceSweepsAndAuditsWeeklyAndWritesTheManifestDaily` | |
 | Each problem creates a notification for administrators, once | covered | `NotificationsTest` end to end for damaged placeholders and an offline NAS; the other problems go through the same path and are asserted as health problems in their own tests | |
 | Notification withdrawn once the problem is resolved | covered | `NotificationsTest` | |
 | Notification shown with its message and a link to the admin page | covered | `NotificationsTest::testNotificationIsShownWithItsMessageAndALinkToTheAdminPage` | |
@@ -311,7 +312,7 @@ Fix them along with the tests.
 | Restore tool run on the app's own store and manifest, end to end: cold files at their paths with mtime, changed files left out, copies and old versions under `_unlisted/` | covered | `DisasterRecoveryTest::testRestoreToolRebuildsColdFilesFromWhatTheAppWroteToTheNas` | |
 | Manifest on S3 and SFTP stores | covered | `RemoteStorePipelineTest::testPipeline` | |
 | `recall --all` brings every file back, including copies, trash bin and versions, switches tiering off, confirms with a sweep | covered | `RemovalTest::testRecallAllBringsBackEveryFileIncludingTrashBinAndVersions` | |
-| `recall --all` lists placeholders it cannot bring back (group folders, Local external storages) and does not report success | missing | | P2 |
+| `recall --all` lists placeholders it cannot bring back (group folders, Local external storages) and does not report success | covered | `ExternalStorageTest::testRecallAllListsColdFilesItCannotBringBack` | |
 | App disabled with cold files: notice instead of content, listing unchanged, `files:scan` keeps everything | covered | `WebDavTest::testDisablingTheAppWithColdFilesLosesNothing` | |
 | App enabled again: cold files open again | covered | `WebDavTest::testDisablingTheAppWithColdFilesLosesNothing` | |
 

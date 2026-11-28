@@ -80,6 +80,12 @@ final class NextcloudFeaturesTest extends IntegrationTestCase {
 		$shares->createShare($share);
 
 		$this->loginAsUser($recipient);
+		// The share reaches the owner's wrapped storage; it is not wrapped a second time.
+		$wrappers = 0;
+		for ($storage = $this->file($recipient, 'shared.jpg')->getStorage(); $storage instanceof \OC\Files\Storage\Wrapper\Wrapper; $storage = $storage->getWrapperStorage()) {
+			$wrappers += $storage instanceof \OCA\NcTier\Storage\TieringWrapper ? 1 : 0;
+		}
+		self::assertSame(1, $wrappers);
 		$this->file($recipient, 'shared.jpg')->copy($this->userFolder($recipient)->getPath() . '/mine.jpg');
 
 		$copy = $this->file($recipient, 'mine.jpg');

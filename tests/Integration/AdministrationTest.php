@@ -180,6 +180,35 @@ final class AdministrationTest extends IntegrationTestCase {
 		self::assertFileExists($this->storeDir . '/manifests/latest.txt');
 	}
 
+	/**
+	 * The daily maintenance job sweeps and audits once a week and writes the
+	 * manifest every day (design §10.2).
+	 */
+	public function testMaintenanceSweepsAndAuditsWeeklyAndWritesTheManifestDaily(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'a.jpg');
+		$runs = Server::get(\OCA\NcTier\Db\RunRepository::class);
+		$this->runJob(MaintenanceJob::class);
+		$sweep = $runs->last(\OCA\NcTier\Service\SweepService::KIND);
+		$audit = $runs->last(\OCA\NcTier\Service\AuditService::KIND);
+		self::assertNotNull($sweep);
+		self::assertNotNull($audit);
+		unlink($this->storeDir . '/manifests/latest.txt');
+
+		$this->runJob(MaintenanceJob::class);
+		self::assertSame($sweep->id, $runs->last(\OCA\NcTier\Service\SweepService::KIND)?->id, 'No second sweep the same week');
+		self::assertSame($audit->id, $runs->last(\OCA\NcTier\Service\AuditService::KIND)?->id, 'No second audit the same week');
+		self::assertFileExists($this->storeDir . '/manifests/latest.txt', 'The manifest is written every day');
+
+		$qb = Server::get(\OCP\IDBConnection::class)->getQueryBuilder();
+		$qb->update('nctier_runs')->set('started_at', $qb->createNamedParameter(time() - 8 * 86400, \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT))
+			->where($qb->expr()->in('id', $qb->createNamedParameter([$sweep->id, $audit->id], \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT_ARRAY)))
+			->executeStatement();
+		$this->runJob(MaintenanceJob::class);
+		self::assertNotSame($sweep->id, $runs->last(\OCA\NcTier\Service\SweepService::KIND)?->id, 'A week later it sweeps again');
+		self::assertNotSame($audit->id, $runs->last(\OCA\NcTier\Service\AuditService::KIND)?->id, 'and audits again');
+	}
+
 	public function testManifestListsColdFiles(): void {
 		$uid = $this->createUser();
 		$content = self::randomContent(200_000);

@@ -273,6 +273,23 @@ final class WebDavTest extends IntegrationTestCase {
 		self::assertSame(507, $this->dav('PUT', $uid, 'too-much.jpg', self::randomContent(4_000_000))['status'], 'The quota still counts the cold file');
 	}
 
+	/**
+	 * Every download would otherwise be a database write; one a day per file
+	 * is enough to know whether it is in use (design §8.1).
+	 */
+	public function testRepeatedDownloadsAreRecordedOnceADay(): void {
+		$uid = $this->createUser();
+		$file = $this->writeFile($uid, 'a.jpg', self::randomContent(100_000));
+		$access = Server::get(\OCA\NcTier\Db\AccessRepository::class);
+
+		self::assertSame(200, $this->dav('GET', $uid, 'a.jpg')['status']);
+		self::assertGreaterThan(time() - 120, (int)$access->lastAccess($file->getId()));
+		$access->record($file->getId(), 1_000_000);
+		self::assertSame(200, $this->dav('GET', $uid, 'a.jpg')['status']);
+
+		self::assertSame(1_000_000, $access->lastAccess($file->getId()), 'The second download the same day is not written');
+	}
+
 	public function testReadingQueuesNoRecallWhenRecallOnAccessIsOff(): void {
 		$uid = $this->createUser();
 		$content = self::randomContent(300_000);

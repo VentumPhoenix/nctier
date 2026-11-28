@@ -204,6 +204,37 @@ final class PolicyTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * With the file system's access times enabled, a file read outside
+	 * Nextcloud's knowledge stays hot too (design §8.1).
+	 */
+	public function testFileSystemAccessTimeCountsWhenEnabled(): void {
+		$uid = $this->createUser();
+		$file = $this->writeFile($uid, 'a.jpg', self::randomContent(150_000));
+		$this->age($file);
+		$physical = $this->physicalPath($file);
+		touch($physical, (int)filemtime($physical), time());
+
+		$this->settings->set('use_fs_atime', 'yes');
+		$this->tier();
+		$this->assertNotPlaceholder($this->file($uid, 'a.jpg'));
+
+		$this->settings->set('use_fs_atime', 'no');
+		$this->tier();
+		$this->assertPlaceholder($this->file($uid, 'a.jpg'));
+	}
+
+	public function testMoreCandidatesThanFitOnOnePage(): void {
+		$uid = $this->createUser();
+		for ($i = 0; $i < 205; $i++) {
+			$this->age($this->writeFile($uid, sprintf('many/%03d.jpg', $i), self::randomContent(66_000)));
+		}
+
+		$report = Server::get(TieringRunner::class)->runUploads(new RunOptions(false, true));
+
+		self::assertSame(205, $report->counts[Outcome::DONE] ?? 0, 'Every page is processed');
+	}
+
+	/**
 	 * With previews made while the file is local, the gallery keeps working
 	 * when the NAS is off (design §8.3).
 	 */

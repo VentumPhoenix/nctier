@@ -219,6 +219,28 @@ final class StoreContractTest extends TestCase {
 		$store->deleteUnreferenced($key);
 	}
 
+	public function testSftpVerificationModeCanBeForced(): void {
+		[$path, $content] = $this->localFile(100_000);
+		[$host, $port, $user, $password] = self::SFTP_SHELL;
+		$readBack = new SftpStore($host, $port, $user, $password, '', SftpStore::probeHostKey($host, $port, 10), 'contract-' . bin2hex(random_bytes(5)), 'read-back', 10);
+		$readBack->initializeLayout();
+		$key = ObjectPaths::newKey();
+		self::assertSame('sha256-readback', $readBack->upload($key, new UploadSource($path, strlen($content)))->verification);
+		$readBack->deleteUnreferenced($key);
+
+		// Remote hashing required where the server has no shell: refused, nothing left.
+		[$host, $port, $user, $password] = self::SFTP_JAIL;
+		$remote = new SftpStore($host, $port, $user, $password, '', SftpStore::probeHostKey($host, $port, 10), 'store/contract-' . bin2hex(random_bytes(5)), 'remote-hash', 10);
+		$remote->initializeLayout();
+		$key = ObjectPaths::newKey();
+		try {
+			$remote->upload($key, new UploadSource($path, strlen($content)));
+			self::fail('Remote hashing cannot be done here');
+		} catch (VerificationFailedException) {
+		}
+		self::assertNull($remote->stat($key));
+	}
+
 	public function testSftpRefusesUnknownHostKey(): void {
 		[$host, $port, $user, $password] = self::SFTP_SHELL;
 		$store = new SftpStore($host, $port, $user, $password, '', 'SHA256:not-the-right-key', 'store-' . bin2hex(random_bytes(4)), 'auto', 10);

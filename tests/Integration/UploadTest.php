@@ -139,6 +139,30 @@ final class UploadTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * A home connection must stay usable while tiering runs (design §8.4).
+	 */
+	public function testBandwidthLimitsAreHonoured(): void {
+		$uid = $this->createUser();
+		$file = $this->writeFile($uid, 'a.jpg', $content = self::randomContent(600 * 1024));
+		$this->age($file);
+		$this->settings->set('upload_kibps', '200');
+		$this->settings->set('download_kibps', '200');
+		try {
+			$started = microtime(true);
+			$this->uploadOnly();
+			self::assertGreaterThan(2.0, microtime(true) - $started, '600 KiB at 200 KiB/s take about three seconds');
+			$this->evictOnly();
+			$started = microtime(true);
+			self::assertTrue(Server::get(\OCA\NcTier\Service\RecallService::class)->recallFile($file->getId(), false)->isDone());
+			self::assertGreaterThan(2.0, microtime(true) - $started);
+			self::assertSame($content, file_get_contents($this->physicalPath($file)));
+		} finally {
+			$this->settings->set('upload_kibps', '0');
+			$this->settings->set('download_kibps', '0');
+		}
+	}
+
+	/**
 	 * @return array<string, array{string}>
 	 */
 	public static function changeMoments(): array {
