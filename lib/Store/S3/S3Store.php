@@ -456,11 +456,19 @@ final class S3Store implements RemoteStore {
 		return $e->getStatusCode() === 404 || in_array($e->getAwsErrorCode(), ['NoSuchKey', 'NotFound'], true);
 	}
 
+	/**
+	 * No answer, a server error, a timeout or throttling: the store is not
+	 * reachable right now. Any other client error (403 for wrong keys, say)
+	 * is a configuration problem, which must not look like an offline NAS.
+	 * HEAD responses have no body, so the HTTP status decides, not the code.
+	 */
 	private function translate(AwsException $e): StoreException {
 		$status = $e->getStatusCode();
-		if ($status === null || $status >= 500 || $e->getAwsErrorCode() === null) {
+		if ($status === null || $status >= 500 || $status === 408 || $status === 429) {
 			return new StoreUnavailableException('S3 request failed: ' . $e->getMessage(), 0, $e);
 		}
-		return new StoreException('S3 request failed (' . $e->getAwsErrorCode() . '): ' . $e->getAwsErrorMessage(), 0, $e);
+		$code = $e->getAwsErrorCode() ?? 'HTTP ' . $status;
+		$message = $e->getAwsErrorMessage() ?? ($status === 403 ? 'access denied: check the access key and secret' : 'request refused');
+		return new StoreException('S3 request failed (' . $code . '): ' . $message, 0, $e);
 	}
 }

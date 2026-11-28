@@ -37,6 +37,9 @@ versions with a suffix such as `-beta.1` are pre-releases.
   their home without an index row, such as copies, were missed: garbage
   collection could delete objects they still needed. Only Nextcloud's own
   `appdata_<instanceid>` is skipped now.
+- A wrong SFTP password or key, or an S3 secret the server refuses, was
+  reported as an offline NAS and tripped the offline circuit breaker. It is
+  now reported as a configuration problem that names what to check.
 - A tiering run failed with an exception when the store marker did not
   match or the store was read-only. It now reports why it did not run.
 

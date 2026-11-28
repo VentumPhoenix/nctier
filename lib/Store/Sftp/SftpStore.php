@@ -384,7 +384,12 @@ final class SftpStore implements RemoteStore {
 			$credential = $this->password;
 		}
 		if (!@$sftp->login($this->user, $credential)) {
-			throw new StoreUnavailableException('SFTP login failed for user ' . $this->user);
+			if (!$sftp->isConnected()) {
+				throw new StoreUnavailableException(sprintf('Connection to %s:%d lost while logging in', $this->host, $this->port));
+			}
+			// The server is there and said no: a configuration problem, not an
+			// offline NAS, so the offline circuit breaker must not trip.
+			throw new StoreException('SFTP login refused for user ' . $this->user . ': check the password or that the public key is in authorized_keys');
 		}
 		$sftp->disableStatCache();
 		$this->sftp = $sftp;

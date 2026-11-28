@@ -618,6 +618,12 @@ A circuit breaker in the distributed cache makes requests fail fast instead of
 each waiting for a TCP timeout. Health checks run every 5 minutes; when the
 store is offline for longer than a threshold, administrators are notified.
 
+A store that answers but refuses access (a wrong SFTP password or key, a
+wrong S3 secret) is not offline: it is reported as a configuration problem
+and does not trip the circuit breaker. A connection that drops in the
+middle of a transfer is offline: the upload leaves no object, the read
+fails short of the full size and is retried later.
+
 ### 10.2 Background jobs
 
 | Job | Interval | Work |
