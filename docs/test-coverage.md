@@ -16,8 +16,8 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 194 scenarios below, 122 are covered, 17 partial and 55 missing;
-3 of the open ones are P1. The §14 table only refers back to rows elsewhere
+Of the 194 scenarios below, 123 are covered, 17 partial and 54 missing;
+2 of the open ones are P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
 ## Read this first
@@ -54,9 +54,12 @@ Fix them along with the tests.
    logged in; it only checked the format of the keys. The test now installs
    the public key on the SFTP server and logs in with the private key
    alone.
-5. **The restore tool and the manifest are tested separately.**
-   `tools/test_nctier_restore.py` builds its own manifest, so a format
-   change in `ManifestService` would only show up in a real disaster.
+5. **Resolved.** The restore tool and the manifest were tested
+   separately. The end-to-end test that runs the tool on the app's own
+   store showed two gaps: the manifest listed files overwritten since they
+   were tiered (old content under the current name), and copies, old
+   versions and trash bin items were never restored because the manifest
+   has no entries for them. Both are fixed.
 6. **Resolved.** `recall --all` only knew the index, which has no rows for
    copies, trash bin items and versions; they stayed cold. It now walks the
    home directories and confirms with a sweep that nothing is left.
@@ -293,8 +296,8 @@ Fix them along with the tests.
 |---|---|---|---|
 | Database lost: sweep rebuilds index and object table | covered | `GarbageCollectionTest::testLostDatabaseRowsAreRebuiltBySweep`, `FailureModesTest::testLostDatabaseIndexIsHarmless` | |
 | Daily manifest lists cold files with key and hash | covered | `AdministrationTest::testManifestListsColdFiles` | |
-| Restore tool: verified restore, trash lookup, corrupt and missing objects, path escapes, foreign directory | covered | `tools/test_nctier_restore.py` | |
-| Restore tool run on a manifest written by the app, end to end | missing | see "Found while writing this list" 5 | P1 |
+| Restore tool: verified restore, trash lookup, corrupt and missing objects, path escapes, foreign directory; objects the manifest does not name restored under `_unlisted/`, verified and kept inside the output | covered | `tools/test_nctier_restore.py` | |
+| Restore tool run on the app's own store and manifest, end to end: cold files at their paths with mtime, changed files left out, copies and old versions under `_unlisted/` | covered | `DisasterRecoveryTest::testRestoreToolRebuildsColdFilesFromWhatTheAppWroteToTheNas` | |
 | Manifest on S3 and SFTP stores | missing | only the local store is tested | P2 |
 | `recall --all` brings every file back, including copies, trash bin and versions, switches tiering off, confirms with a sweep | covered | `RemovalTest::testRecallAllBringsBackEveryFileIncludingTrashBinAndVersions` | |
 | `recall --all` lists placeholders it cannot bring back (group folders, Local external storages) and does not report success | missing | | P2 |
