@@ -26,7 +26,7 @@ class AdminSection implements IIconSection {
 	}
 
 	public function getName(): string {
-		return $this->l->t('Cold storage');
+		return $this->l->t('Cold storage (Beta)');
 	}
 
 	public function getPriority(): int {

@@ -6,9 +6,11 @@
 <info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
 	  xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
 	<id>nctier</id>
-	<name>nctier</name>
-	<summary>Hot/cold storage tiering: keep recent files local, move long-unused files to a NAS</summary>
+	<name>nctier (Beta)</name>
+	<summary>Beta: hot/cold storage tiering — keep recent files local, move long-unused files to a NAS</summary>
 	<description><![CDATA[
+**⚠️ Beta.** nctier is tested extensively against Nextcloud 31, but it is new. Use it only with data that has an independent backup, and keep snapshots of the NAS dataset.
+
 **nctier** keeps the files your users work with on the server's fast local disk and moves files that have not been used for a long time to cheaper storage — typically a NAS at home, reachable via SFTP or S3.
 
 Nextcloud, its apps and all sync clients keep seeing every file exactly where it was: same name, size, date and sharing. Opening a cold file streams it from the NAS and keeps a local copy for a while.
@@ -18,9 +20,11 @@ Nextcloud, its apps and all sync clients keep seeing every file exactly where it
 - Every transfer is verified with checksums on both ends before anything local is replaced
 - Nothing is deleted from the NAS until two independent scans prove it is no longer used, plus a retention period and a remote trash
 
-**Status: early development — not for production data yet.**
+Set it up under Administration settings → Cold storage. Start in dry-run mode to see what would move.
+
+Update nctier before updating Nextcloud: while the app is disabled, cold files cannot be opened.
 	]]></description>
-	<version>0.1.0</version>
+	<version>0.1.0-beta.1</version>
 	<licence>agpl</licence>
 	<author homepage="https://github.com/VentumPhoenix">VentumPhoenix</author>
 	<namespace>NcTier</namespace>

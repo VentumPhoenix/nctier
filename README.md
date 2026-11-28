@@ -8,9 +8,10 @@ Nextcloud, its apps and every sync client keep seeing each file exactly where
 it was: same name, size, modification time, file id, ETag and shares. Opening
 a cold file streams it from the NAS and keeps a local copy for a while.
 
-> **Status: early development.** The core works and is tested against a real
-> Nextcloud 31, but nctier is not ready for production data yet. Do not point
-> it at files you do not have a backup of.
+> **⚠️ Beta (0.1.0-beta.1).** nctier is tested extensively against a real
+> Nextcloud 31 (WebDAV, shares, versions, trash bin, crashes, NAS outages and a
+> randomised model test), but it is new. Use it only with data that has an
+> independent backup, and keep snapshots of the NAS dataset.
 
 ## Why
 
@@ -70,12 +71,35 @@ Losing or corrupting data is the one thing nctier must never do:
 Protect the NAS dataset with snapshots (ZFS on TrueNAS). They are an
 independent safety net, and the cold files live only there.
 
+## Installing the beta
+
+Beta versions carry a version like `0.1.0-beta.1`. Nextcloud offers them only
+to administrators who ask for pre-releases, never as a regular update.
+
+**From a release archive** (works today):
+
+```bash
+cd /var/www/nextcloud/custom_apps     # or apps/, wherever your apps live
+curl -L https://github.com/VentumPhoenix/nctier/releases/download/v0.1.0-beta.1/nctier-0.1.0-beta.1.tar.gz | tar xz
+chown -R www-data:www-data nctier
+sudo -u www-data php ../occ app:enable nctier
+```
+
+Each release lists the SHA-256 of its archive.
+
+**From the App Store** (once nctier is listed there):
+`occ app:install nctier --allow-unstable`, later
+`occ app:update nctier --allow-unstable`. Do not switch the server's update
+channel to *beta* for this; that would offer beta versions of Nextcloud
+itself.
+
+Then open **Administration settings → Cold storage (Beta)**.
+
 ## Trying it
 
-nctier is not in the App Store yet. To try it from source in the development
-environment (Docker), run `dev/setup.sh` and open
-http://localhost:8080 (admin / admin). Everything is set up under
-**Administration settings → Cold storage**:
+To try it from source in the development environment (Docker), run
+`dev/setup.sh` and open http://localhost:8080 (admin / admin). Everything is
+set up under **Administration settings → Cold storage (Beta)**:
 
 1. Enter the NAS connection (SFTP, S3 or a local directory), detect and
    confirm the SFTP host key, then *Test connection* and *Initialize store*.

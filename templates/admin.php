@@ -7,12 +7,13 @@
  */
 ?>
 <div id="nctier-admin" class="section">
-	<h2><?php p($l->t('Cold storage tiering')); ?></h2>
+	<h2><?php p($l->t('Cold storage tiering')); ?> <span class="nctier-beta"><?php p($l->t('Beta')); ?></span></h2>
 	<p class="settings-hint">
 		<?php p($l->t('Keeps recently used files on this server and moves files that have not been opened for a long time to a NAS. Nextcloud and all clients keep seeing every file unchanged.')); ?>
 	</p>
 	<p class="nctier-warning">
-		<?php p($l->t('Early development: do not use with data you do not have a backup of. Update nctier before updating Nextcloud: if the app is disabled, cold files cannot be opened until it is enabled again.')); ?>
+		<strong><?php p($l->t('This is a beta version.')); ?></strong>
+		<?php p($l->t('Use it only with data that has an independent backup, and keep snapshots of the NAS dataset. Update nctier before updating Nextcloud: if the app is disabled, cold files cannot be opened until it is enabled again.')); ?>
 	</p>
 
 	<div id="nctier-status" class="nctier-card" aria-live="polite"><?php p($l->t('Loading…')); ?></div>

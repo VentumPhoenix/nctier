@@ -1,0 +1,64 @@
+<!--
+  SPDX-FileCopyrightText: 2026 VentumPhoenix
+  SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+# Changelog
+
+All notable changes to nctier. Versions follow [Semantic Versioning](https://semver.org/);
+versions with a suffix such as `-beta.1` are pre-releases.
+
+## 0.1.0-beta.1 — 2026-11-28
+
+First public beta, for Nextcloud 31.
+
+**Use it only with data that has an independent backup**, and keep snapshots
+of the NAS dataset.
+
+### Tiering
+
+- Files that have not been opened for a configurable time move to a NAS via
+  SFTP (recommended for TrueNAS), any S3-compatible server, or a local
+  directory such as an NFS mount.
+- A tiered file is replaced by a sparse placeholder with the original size
+  and mtime. File ids, ETags, shares, versions and the trash bin keep
+  working; sync clients see no change.
+- Opening a cold file streams it from the NAS, with range requests, and
+  keeps a local copy for a while. Writes and appends bring the content back
+  first.
+- Uploads, edits, deletes and browsing (with previews created before tiering)
+  keep working while the NAS is offline; cold files then fail with HTTP 503,
+  never with wrong data.
+
+### Data safety
+
+- Every upload is verified on the NAS (SHA-256 via SSH, or `Content-MD5`
+  and ETags for S3) and verified again after a settle period before the local
+  copy is replaced.
+- Remote objects are written once and never overwritten; every local swap is
+  an atomic rename under Nextcloud's file locks.
+- Nothing is deleted from the NAS until two complete sweeps, a retention
+  period apart, found no reference, followed by a remote trash period.
+- An audit compares the NAS with the database. Missing objects suspend
+  garbage collection and tiering; `occ nctier:audit --forget-lost` resolves
+  data that is lost for good, once nothing refers to it.
+- Clone protection keeps a copied instance from deleting production data.
+- A daily manifest on the NAS and `tools/nctier-restore.py` rebuild a folder
+  tree without Nextcloud if the server is lost.
+
+### Administration
+
+- Admin page under Administration settings → Cold storage (Beta): NAS
+  connection with host-key confirmation and key generation, connection test,
+  policy, dry run, status and environment checks.
+- Background jobs for tiering, recall, sweep, garbage collection, audit and
+  health checks; administrators are notified about problems.
+- `occ` commands: `nctier:status`, `nctier:store:configure`,
+  `nctier:store:test`, `nctier:store:init`, `nctier:tier`, `nctier:evict`,
+  `nctier:recall`, `nctier:inspect`, `nctier:sweep`, `nctier:audit`.
+
+### Known limitations
+
+- Nextcloud 31 only, with a local data directory; no server-side encryption,
+  no object storage as primary storage, no clustered setups.
+- Group folders are served correctly but are not a tiering source yet.
+- English only.
