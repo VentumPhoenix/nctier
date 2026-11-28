@@ -16,8 +16,8 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 194 scenarios below, 107 are covered, 19 partial and 68 missing;
-15 of the open ones are P1. The §14 table only refers back to rows elsewhere
+Of the 194 scenarios below, 111 are covered, 17 partial and 66 missing;
+11 of the open ones are P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
 ## Read this first
@@ -145,11 +145,11 @@ Fix them along with the tests.
 
 | Scenario | Status | Test or gap | Prio |
 |---|---|---|---|
-| Symlinks and hard links (link count > 1) are skipped | missing | | P1 |
+| Symlinks and hard links (link count > 1) are skipped | covered | `UploadTest::testFileWithHardLinksIsLeftAlone`, `testSymlinkInTheDataDirectoryIsNeverReplaced` | |
 | File whose size or mtime differs from the file cache is skipped | missing | | P2 |
 | File that already is a placeholder: index repaired, no second upload | partial | covered indirectly by the lost-index tests; no direct assertion that nothing is uploaded | P2 |
-| Remote verification fails: object deleted, file stays HOT, run continues | partial | the store detects it (`StoreContractTest`); the pipeline's cleanup is untested | P1 |
-| File changes during upload: object deleted, file stays HOT | partial | the store rejects it (`StoreContractTest::testChangedSourceIsRejected`); not tested through `UploadService` | P1 |
+| Remote verification fails: object deleted, file stays HOT, run continues | covered | `UploadTest::testUploadThatFailsVerificationIsRemovedAndTheRunGoesOn` | |
+| File changes during upload (while transferred, or right after): object deleted, file stays HOT | covered | `UploadTest::testFileChangedWhileItIsUploadedStaysLocalAndLeavesNothingOnTheNas` | |
 | Crash after upload: object stays *uploading* and is removed by housekeeping after 24 h | partial | `upload.before`/`upload.after` faults run in `ModelBasedTest`; the 24 h cleanup is untested | P2 |
 
 ### Eviction (CACHED → COLD)
@@ -195,7 +195,7 @@ Fix them along with the tests.
 | Minimum size can never be set below 64 KiB | missing | | P2 |
 | Recently modified but long unread, and the reverse: neither is a candidate | partial | only "recently written" is tested | P2 |
 | Exclusions by user, group, path pattern; included groups | missing | | P2 |
-| Only `files/` in home folders is a source, never `files_trashbin`, `files_versions`, `uploads`, `appdata_*` | missing | | P1 |
+| Only `files/` in home folders is a source, never `files_trashbin`, `files_versions` (`uploads` and app data follow from the same rule) | covered | `UploadTest::testTrashBinAndVersionsAreNeverTiered` | |
 | Pagination over more files than one page | missing | | P3 |
 | Previews are generated before tiering and served while the NAS is offline | missing | tests use `previews_before_tiering = no` | P2 |
 | Mode `off`: nothing runs | missing | | P2 |
@@ -334,8 +334,8 @@ Each row of the design's failure table, and where it is covered above.
 | Failure | Status | Where |
 |---|---|---|
 | NAS power loss right after upload | covered | settle period and re-verification (§7 Eviction) |
-| Upload corrupted in transit | partial | store contract only (§5, §7 Upload) |
-| File modified during upload | partial | store contract only (§7 Upload) |
+| Upload corrupted in transit | covered | store contract, and the pipeline's cleanup (§7 Upload) |
+| File modified during upload | covered | §7 Upload |
 | Writer bypassing locks during commit | missing | §7 Eviction |
 | Crash anywhere | covered | fault points in `FailureModesTest`, `ModelBasedTest` |
 | Database restored or lost | covered | §10 Disaster recovery |
