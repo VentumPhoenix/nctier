@@ -16,8 +16,8 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 191 scenarios below, 92 are covered, 21 partial and 78 missing; 26
-of the open ones are P1. The §14 table only refers back to rows elsewhere
+Of the 194 scenarios below, 103 are covered, 20 partial and 71 missing;
+18 of the open ones are P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
 ## Read this first
@@ -59,11 +59,14 @@ Fix them along with the tests.
 6. **Resolved.** `recall --all` only knew the index, which has no rows for
    copies, trash bin items and versions; they stayed cold. It now walks the
    home directories and confirms with a sweep that nothing is left.
-7. **Index rows of deleted users are kept for ever.** The sweep cannot
-   check a row whose file is outside every home folder, so it keeps the row
-   and with it the object (§9.2). After a user is deleted, their objects are
-   therefore never collected. No data is at risk, but the NAS fills up.
-   See the row "User deleted" in §9.
+7. **Wrong, checked by a test.** This said that index rows of deleted users
+   are kept for ever. They are not: the sweep removes a row whose file id
+   no longer exists, and only keeps rows of files that exist outside every
+   home folder (`SweepCompletenessTest::testObjectsOfADeletedUserAreCollected`).
+8. **Resolved, data loss.** The sweep skipped every top-level directory
+   named `appdata_*`, so it never looked into the home of a user called,
+   say, `appdata_tom`. Garbage collection deleted objects that copies in
+   such a home still needed. Only `appdata_<instanceid>` is skipped now.
 
 ---
 
@@ -110,7 +113,8 @@ Fix them along with the tests.
 | Scenario | Status | Test or gap | Prio |
 |---|---|---|---|
 | Wrapper active on home storages | covered | `LifecycleTest::testWrapperIsActiveOnHomeStorage` | |
-| Wrapper on the root storage (group folders) and on Local external storages; not on shared mounts; not on non-Local external storages | missing | | P2 |
+| Wrapper on Local external storages | covered | `ExternalStorageTest` | |
+| Wrapper on the root storage (group folders); not on shared mounts; not on non-Local external storages | missing | | P2 |
 | `fopen(r)` on a cold file streams verified content, records access, queues recall | covered | `LifecycleTest`, `WebDavTest::testSyncClientsSeeNoChangeThroughTheWholeLifecycle` | |
 | `fopen(w)` and full overwrite replace the placeholder | covered | `LifecycleTest::testOverwriteReplacesPlaceholder`, `WebDavTest::testNasOfflineOverHttp` | |
 | `fopen(x, x+)` on an existing cold file fails as on any file | missing | | P3 |
@@ -124,7 +128,8 @@ Fix them along with the tests.
 | Temporary copies from `getLocalFile` are cleaned up | missing | | P3 |
 | `copy` of a file is copy-on-write | covered | `NextcloudFeaturesTest::testCopyIsCopyOnWrite` | |
 | `copy` of a folder with nested cold files | covered | `NextcloudFeaturesTest::testCopyOfFolderWithColdFiles` | |
-| `copyFromStorage` from another Local-backed storage (other user's home, group folder, Local external storage) stays a sparse placeholder | missing | | P1 |
+| `copyFromStorage` from another Local-backed storage stays a sparse placeholder: into a Local external storage, from a share into the recipient's home | covered | `ExternalStorageTest`, `NextcloudFeaturesTest::testShareRecipientCopiesAColdFile` | |
+| ... into a group folder | missing | needs the groupfolders app | P2 |
 | `copyFromStorage` from a non-Local storage (stream copy) | missing | | P3 |
 | `rename`/move keeps placeholder and file id | covered | `NextcloudFeaturesTest::testMoveKeepsPlaceholderAndFileId` | |
 | `moveFromStorage` between users (`occ files:transfer-ownership`) | missing | | P2 |
@@ -217,21 +222,22 @@ Fix them along with the tests.
 | Every condition of the deletion rule is necessary | covered | `GcPolicyTest` | |
 | Placeholder restored from a backup brings its trashed object back | covered | `GarbageCollectionTest::testPlaceholderRestoredFromBackupBringsItsObjectBack` | |
 | ... and the administrator is alerted | missing | | P2 |
-| Sweep incomplete when a root is unreadable or a storage cannot be resolved: no deletion | partial | only the damaged-placeholder case is tested | P1 |
-| COLD row whose placeholder still exists but the sweep missed its location: sweep incomplete | missing | | P1 |
-| COLD row outside a home folder: kept, object stays referenced | missing | | P1 |
-| Sweep covers custom home paths outside the data directory | missing | | P1 |
-| Sweep covers Local external storage roots | missing | | P1 |
+| Sweep incomplete when a directory cannot be read: no deletion | covered | `SweepCompletenessTest::testUnreadableDirectoryMakesTheSweepIncomplete` | |
+| Sweep incomplete when the location of a storage cannot be determined | missing | | P2 |
+| COLD row whose placeholder still exists but the sweep missed its location: sweep incomplete | covered | `SweepCompletenessTest::testPlaceholderTheWalkMissedMakesTheSweepIncomplete` (fault point) | |
+| COLD row outside a home folder: kept, object stays referenced | covered | `SweepCompletenessTest::testIndexRowOutsideEveryHomeFolderKeepsItsObject` | |
+| Sweep covers custom home paths outside the data directory | covered | `SweepCompletenessTest::testHomeOutsideTheDataDirectoryIsSwept` (mocked user backend) | |
+| Sweep covers Local external storage roots | covered | `ExternalStorageTest` | |
 | Sweep follows symlinks with `localstorage.allowsymlinks`, with loop protection | missing | | P2 |
-| Sweep skips `appdata_*` | missing | | P3 |
+| Sweep skips Nextcloud's own `appdata_<instanceid>` only; a user called `appdata_*` is swept | covered | `SweepCompletenessTest::testHomeOfAUserNamedLikeAppDataIsSwept` | |
 | Lost database rows rebuilt by the sweep, nothing deleted afterwards | covered | `GarbageCollectionTest::testLostDatabaseRowsAreRebuiltBySweep` | |
 | A copy-on-write during GC bumps `last_ref_at` and wins against trashing | missing | needs two processes, see "Cross-cutting" | P1 |
 | Same-second events are treated as "keep" | partial | `GcPolicyTest` (unit) only | P2 |
-| User deleted: their objects are collected after retention, nobody else's | missing | today their index rows keep the objects for ever, see "Found while writing this list" 7 | P2 |
+| User deleted: their objects are collected after retention, nobody else's | covered | `SweepCompletenessTest::testObjectsOfADeletedUserAreCollected` | |
 | Audit: missing object suspends GC and tiering; found again resumes | covered | `GarbageCollectionTest::testAuditFindsMissingObjectsAndSuspendsGarbageCollection`, `testTieringPausesWhileObjectsAreMissing` | |
-| Audit: object with the wrong size is treated as missing | missing | | P1 |
+| Audit: object with the wrong size is treated as missing | covered | `SweepCompletenessTest::testAuditTreatsAnObjectOfTheWrongSizeAsMissing` | |
 | Audit: a missing object counts as found again only if it verifies (size, and hash where the store can compute it) | covered | `EvictionTest::testUploadLostDuringTheSettlePeriodKeepsTheFileLocal` ("same size, different bytes") | |
-| Audit: unknown objects on the store are reported, never deleted | missing | | P1 |
+| Audit: unknown objects on the store are reported, never deleted | covered | `SweepCompletenessTest::testAuditReportsUnknownObjectsAndNeverDeletesThem` | |
 | Audit names the affected files | covered | `GarbageCollectionTest::testLostObjectIsForgottenOnlyOnceNothingRefersToIt` | |
 | `--forget-lost` only once nothing refers to the object | covered | `GarbageCollectionTest::testLostObjectIsForgottenOnlyOnceNothingRefersToIt` | |
 | Clone detected by heartbeat: GC suspended | covered | `GarbageCollectionTest::testSecondInstanceWithSameIdentitySuspendsGarbageCollection` | |

@@ -1,0 +1,261 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 VentumPhoenix
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\NcTier\Tests\Integration;
+
+use OCA\NcTier\Db\FileIndex;
+use OCA\NcTier\Db\ObjectRepository;
+use OCA\NcTier\Db\ObjectState;
+use OCA\NcTier\Db\RunRepository;
+use OCA\NcTier\Placeholder\Placeholder;
+use OCA\NcTier\Service\FaultInjector;
+use OCA\NcTier\Service\FileResolver;
+use OCA\NcTier\Service\GarbageCollector;
+use OCA\NcTier\Service\JobLock;
+use OCA\NcTier\Service\PlaceholderProvider;
+use OCA\NcTier\Service\Settings;
+use OCA\NcTier\Service\SweepService;
+use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\IConfig;
+use OCP\IDBConnection;
+use OCP\IUser;
+use OCP\IUserManager;
+use OCP\Server;
+use Psr\Log\LoggerInterface;
+
+/**
+ * A sweep may only count as complete if it really looked everywhere a
+ * placeholder can be (design §9.2). A complete sweep that missed one would
+ * let garbage collection delete data that is still in use.
+ */
+final class SweepCompletenessTest extends IntegrationTestCase {
+	protected function setUp(): void {
+		parent::setUp();
+		$this->settings->set('gc_retention_days', '0');
+		$this->settings->set('remote_trash_days', '1');
+	}
+
+	/**
+	 * Nextcloud keeps its own data in "appdata_<instance id>", which the sweep
+	 * skips. A user may be called "appdata_something" too.
+	 */
+	public function testHomeOfAUserNamedLikeAppDataIsSwept(): void {
+		$uid = $this->createUser('appdata_');
+		$content = self::randomContent(200_000);
+		$original = $this->coldFile($uid, 'a.jpg', $content);
+		// The copy has no index row: only its placeholder refers to the object.
+		$this->file($uid, 'a.jpg')->copy($this->userFolder($uid)->getPath() . '/copy.jpg');
+		// (Nextcloud keeps no trash bin for such a user; the file is just gone.)
+		$this->loginAsUser($uid);
+		$this->file($uid, 'a.jpg')->delete();
+		$this->logout();
+		self::assertFalse($this->userFolder($uid)->nodeExists('a.jpg'));
+
+		for ($i = 0; $i < 3; $i++) {
+			[$sweep, $gc] = $this->sweepAndCollect();
+			self::assertTrue($sweep->isComplete(), (string)$sweep->errorSummary());
+			self::assertSame(0, $gc->trashed, 'The copy still needs the object');
+		}
+		self::assertFileExists($this->objectPath($original));
+		self::assertSame($content, $this->file($uid, 'copy.jpg')->getContent());
+	}
+
+	/**
+	 * User backends such as LDAP can give users a home outside the data
+	 * directory; the sweep asks every user for their home.
+	 */
+	public function testHomeOutsideTheDataDirectoryIsSwept(): void {
+		$uid = $this->createUser();
+		$original = $this->coldFile($uid, 'a.jpg');
+		$bytes = (string)file_get_contents($this->physicalPath($this->file($uid, 'a.jpg')));
+		$this->deletePermanently($uid, 'a.jpg');
+		$home = '/srv/nas/home-' . bin2hex(random_bytes(4));
+		mkdir($home . '/files', 0770, true);
+		file_put_contents($home . '/files/a.jpg', $bytes);
+		try {
+			$sweeps = $this->sweepWithExtraUserHome($home);
+			for ($i = 0; $i < 3; $i++) {
+				usleep(1_100_000);
+				$sweep = $sweeps->sweep();
+				self::assertTrue($sweep->isComplete(), (string)$sweep->errorSummary());
+				self::assertSame(0, Server::get(GarbageCollector::class)->collect($sweep)->trashed, 'The placeholder in the outside home still needs the object');
+			}
+			self::assertContains($home . '/files/a.jpg', $sweep->placeholderSample);
+			self::assertFileExists($this->objectPath($original));
+		} finally {
+			self::removeTree($home);
+		}
+	}
+
+	/**
+	 * Should the walk ever miss a location (a bug in finding the roots), the
+	 * index catches it: a cold row whose placeholder is still there, but whose
+	 * object the walk did not see, makes the sweep incomplete.
+	 */
+	public function testPlaceholderTheWalkMissedMakesTheSweepIncomplete(): void {
+		$uid = $this->createUser();
+		$missed = $this->coldFile($uid, 'a.jpg');
+		$gone = $this->coldFile($uid, 'gone.jpg');
+		$this->deletePermanently($uid, 'gone.jpg');
+		$object = Server::get(ObjectRepository::class)->findByKey($missed->storeId, $missed->objectKey);
+		self::assertNotNull($object);
+
+		FaultInjector::onNext('sweep.before_cross_check', static function () use ($object): void {
+			$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+			$qb->update('nctier_objects')
+				->set('last_seen_sweep', $qb->createNamedParameter(0, \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT))
+				->where($qb->expr()->eq('id', $qb->createNamedParameter($object->id, \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT)))
+				->executeStatement();
+		});
+		[$sweep, $gc] = $this->sweepAndCollect();
+
+		self::assertFalse($sweep->isComplete());
+		self::assertStringContainsString('missed the placeholder', (string)$sweep->errorSummary());
+		self::assertNotNull($gc->notRun);
+		self::assertFileExists($this->objectPath($gone));
+		self::assertFileExists($this->objectPath($missed));
+	}
+
+	public function testUnreadableDirectoryMakesTheSweepIncomplete(): void {
+		$uid = $this->createUser();
+		$gone = $this->coldFile($uid, 'gone.jpg');
+		$this->deletePermanently($uid, 'gone.jpg');
+		$this->writeFile($uid, 'Locked/readme.txt', 'x');
+		$locked = dirname($this->physicalPath($this->file($uid, 'Locked/readme.txt')));
+
+		chmod($locked, 0);
+		try {
+			for ($i = 0; $i < 3; $i++) {
+				[$sweep, $gc] = $this->sweepAndCollect();
+				self::assertFalse($sweep->isComplete());
+				self::assertStringContainsString('Cannot read directory', (string)$sweep->errorSummary());
+				self::assertNotNull($gc->notRun, 'Nothing may be deleted after an incomplete sweep');
+			}
+		} finally {
+			chmod($locked, 0770);
+		}
+		self::assertFileExists($this->objectPath($gone));
+	}
+
+	/**
+	 * An index row whose file exists but outside every home folder (moved into
+	 * a group folder, say) cannot be checked, so it keeps its object.
+	 */
+	public function testIndexRowOutsideEveryHomeFolderKeepsItsObject(): void {
+		$uid = $this->createUser();
+		$gone = $this->coldFile($uid, 'gone.jpg');
+		$row = Server::get(\OCA\NcTier\Db\FileIndex::class)->get($this->file($uid, 'gone.jpg')->getId());
+		self::assertNotNull($row);
+		$this->deletePermanently($uid, 'gone.jpg');
+		// Point a cold row at a file that exists but is in no home folder.
+		$foreign = $this->fileIdOutsideHomes();
+		Server::get(\OCA\NcTier\Db\FileIndex::class)->put($foreign, $row->objectId, \OCA\NcTier\Db\FileState::COLD, $row->storageId, $row->localSize, $row->localMtime, 0, null, time());
+
+		for ($i = 0; $i < 3; $i++) {
+			[$sweep, $gc] = $this->sweepAndCollect();
+			self::assertTrue($sweep->isComplete(), (string)$sweep->errorSummary());
+			self::assertGreaterThanOrEqual(1, $sweep->unverifiedIndexRows);
+			self::assertSame(0, $gc->trashed);
+		}
+		self::assertFileExists($this->objectPath($gone));
+		Server::get(\OCA\NcTier\Db\FileIndex::class)->deleteIf($foreign, $row->objectId, \OCA\NcTier\Db\FileState::COLD);
+	}
+
+	/**
+	 * When a user is deleted, their files go and so do their index rows; their
+	 * objects are collected like those of any deleted file.
+	 */
+	public function testObjectsOfADeletedUserAreCollected(): void {
+		$uid = $this->createUser();
+		$other = $this->createUser();
+		$theirs = $this->coldFile($uid, 'a.jpg');
+		$kept = $this->coldFile($other, 'b.jpg', $keptContent = self::randomContent(200_000));
+		$this->logout();
+		Server::get(\OCP\IUserManager::class)->get($uid)?->delete();
+
+		$this->sweepAndCollect();
+		[, $gc] = $this->sweepAndCollect();
+		self::assertSame(1, $gc->trashed);
+		self::assertSame(ObjectState::TRASHED, $this->objectState($theirs));
+		self::assertSame(ObjectState::PRESENT, $this->objectState($kept));
+		self::assertSame($keptContent, $this->file($other, 'b.jpg')->getContent());
+	}
+
+	public function testAuditTreatsAnObjectOfTheWrongSizeAsMissing(): void {
+		$uid = $this->createUser();
+		$placeholder = $this->coldFile($uid, 'a.jpg');
+		$handle = fopen($this->objectPath($placeholder), 'r+b');
+		ftruncate($handle, 1000);
+		fclose($handle);
+
+		$report = Server::get(\OCA\NcTier\Service\AuditService::class)->audit();
+		self::assertStringContainsString('1000 bytes instead of', implode("\n", $report->problems));
+		self::assertSame(ObjectState::MISSING, $this->objectState($placeholder));
+		self::assertSame([$uid . '/files/a.jpg'], $report->affectedFiles[$placeholder->objectKey] ?? null);
+	}
+
+	public function testAuditReportsUnknownObjectsAndNeverDeletesThem(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'a.jpg');
+		$unknown = $this->objectPathOfKey(str_repeat('ab', 16));
+		@mkdir(dirname($unknown), 0770, true);
+		file_put_contents($unknown, 'not from this database');
+
+		$report = Server::get(\OCA\NcTier\Service\AuditService::class)->audit();
+		self::assertSame([], $report->problems);
+		self::assertSame(1, $report->unknownObjects);
+		self::assertSame([str_repeat('ab', 16)], $report->unknownSample);
+		for ($i = 0; $i < 2; $i++) {
+			$this->sweepAndCollect();
+		}
+		self::assertFileExists($unknown, 'Objects the database does not know are never deleted');
+	}
+
+	/**
+	 * The sweep as it runs, but with one more user whose home is $home.
+	 */
+	private function sweepWithExtraUserHome(string $home): SweepService {
+		$real = Server::get(IUserManager::class);
+		$extra = $this->createMock(IUser::class);
+		$extra->method('getUID')->willReturn('ldap-user-' . bin2hex(random_bytes(3)));
+		$extra->method('getHome')->willReturn($home);
+		$users = $this->createMock(IUserManager::class);
+		$users->method('callForAllUsers')->willReturnCallback(static function (\Closure $callback, ...$rest) use ($real, $extra): void {
+			$real->callForAllUsers($callback, ...$rest);
+			$callback($extra);
+		});
+		return new SweepService(
+			Server::get(Settings::class), Server::get(PlaceholderProvider::class), Server::get(ObjectRepository::class),
+			Server::get(FileIndex::class), Server::get(FileResolver::class), Server::get(RunRepository::class),
+			Server::get(JobLock::class), Server::get(FaultInjector::class), Server::get(IConfig::class), Server::get(IDBConnection::class), $users,
+			Server::get(ITimeFactory::class), Server::get(LoggerInterface::class),
+		);
+	}
+
+	private function objectState(Placeholder $placeholder): int {
+		$row = Server::get(ObjectRepository::class)->findByKey($placeholder->storeId, $placeholder->objectKey);
+		self::assertNotNull($row);
+		return $row->state;
+	}
+
+	/**
+	 * A file id of the root storage (outside every home folder).
+	 */
+	private function fileIdOutsideHomes(): int {
+		$qb = Server::get(\OCP\IDBConnection::class)->getQueryBuilder();
+		$qb->select('f.fileid')->from('filecache', 'f')
+			->innerJoin('f', 'storages', 's', $qb->expr()->eq('s.numeric_id', 'f.storage'))
+			->where($qb->expr()->like('s.id', $qb->createNamedParameter('local::%')))
+			->andWhere($qb->expr()->like('f.path', $qb->createNamedParameter('appdata_%/%')))
+			->setMaxResults(1);
+		$fileId = $qb->executeQuery()->fetchOne();
+		self::assertNotFalse($fileId, 'Expected some file of the root storage');
+		return (int)$fileId;
+	}
+}

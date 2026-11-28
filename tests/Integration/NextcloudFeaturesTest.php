@@ -60,6 +60,37 @@ final class NextcloudFeaturesTest extends IntegrationTestCase {
 		self::assertSame('hello', $this->file($uid, 'album2/readme.txt')->getContent());
 	}
 
+	/**
+	 * A share recipient copies a shared cold file into their own files: a
+	 * copy between two home storages (design §6.2, copyFromStorage).
+	 */
+	public function testShareRecipientCopiesAColdFile(): void {
+		$owner = $this->createUser();
+		$recipient = $this->createUser();
+		$content = self::randomContent(600_000);
+		$original = $this->coldFile($owner, 'shared.jpg', $content);
+		$this->loginAsUser($owner);
+		$shares = Server::get(\OCP\Share\IManager::class);
+		$share = $shares->newShare();
+		$share->setNode($this->file($owner, 'shared.jpg'))
+			->setShareType(\OCP\Share\IShare::TYPE_USER)
+			->setSharedWith($recipient)
+			->setSharedBy($owner)
+			->setPermissions(\OCP\Constants::PERMISSION_READ);
+		$shares->createShare($share);
+
+		$this->loginAsUser($recipient);
+		$this->file($recipient, 'shared.jpg')->copy($this->userFolder($recipient)->getPath() . '/mine.jpg');
+
+		$copy = $this->file($recipient, 'mine.jpg');
+		self::assertSame($content, $copy->getContent());
+		$copied = $this->placeholderOf($copy);
+		self::assertNotNull($copied, 'The copy must be a placeholder, not a download of the whole file');
+		self::assertTrue($copied->sameObjectAs($original));
+		self::assertLessThan(256 * 1024, PlaceholderFile::allocatedBytes($this->physicalPath($copy)));
+		$this->assertPlaceholder($this->file($owner, 'shared.jpg'));
+	}
+
 	public function testMoveKeepsPlaceholderAndFileId(): void {
 		$uid = $this->createUser();
 		$content = self::randomContent(300_000);

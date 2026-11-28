@@ -43,6 +43,7 @@ class SweepService {
 		private readonly FileResolver $resolver,
 		private readonly RunRepository $runs,
 		private readonly JobLock $locks,
+		private readonly FaultInjector $faults,
 		private readonly IConfig $config,
 		private readonly IDBConnection $db,
 		private readonly IUserManager $userManager,
@@ -72,6 +73,7 @@ class SweepService {
 				$this->walk($root, $isDataDirectory, $storeId, $runId, $report);
 			}
 			$this->flush($runId, $report);
+			$this->faults->point('sweep.before_cross_check');
 			$this->crossCheckIndex($storeId, $runId, $report);
 			if ($report->isComplete()) {
 				$this->recordUnreferenced($storeId, $runId, $startedAt, $report);
