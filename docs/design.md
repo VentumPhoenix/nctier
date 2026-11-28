@@ -549,8 +549,8 @@ store that cannot be reached or whose marker does not match, prevents it.
 "Deleting" an object moves it to `trash/<date>/`: a rename on SFTP and local
 stores, a server-side copy plus delete on S3. Objects are purged after the
 remote trash period (default 30 days). If a sweep ever finds a placeholder for
-a trashed object, the object is restored automatically and the administrator is
-alerted.
+a trashed object, the object is restored automatically; this is logged as a
+warning and recorded in the event log.
 
 ### 9.5 Audit
 

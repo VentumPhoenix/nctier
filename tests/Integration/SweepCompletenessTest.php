@@ -122,6 +122,64 @@ final class SweepCompletenessTest extends IntegrationTestCase {
 		self::assertFileExists($this->objectPath($missed));
 	}
 
+	/**
+	 * With `localstorage.allowsymlinks`, Nextcloud serves files behind
+	 * symlinks, so the sweep must look there too, without looping for ever.
+	 */
+	public function testSweepFollowsSymlinksWhenNextcloudDoesAndSurvivesLoops(): void {
+		$uid = $this->createUser();
+		$original = $this->coldFile($uid, 'a.jpg');
+		$bytes = (string)file_get_contents($this->physicalPath($this->file($uid, 'a.jpg')));
+		$this->deletePermanently($uid, 'a.jpg');
+		$filesDir = dirname($this->physicalPath($this->writeFile($uid, 'x.txt', 'x')));
+		$outside = '/srv/nas/linked-' . bin2hex(random_bytes(4));
+		mkdir($outside, 0770, true);
+		file_put_contents($outside . '/a.jpg', $bytes);
+		symlink($outside, $outside . '/loop');
+		symlink($outside, $filesDir . '/Linked');
+		try {
+			$sweeps = $this->sweepFollowingSymlinks();
+			for ($i = 0; $i < 3; $i++) {
+				usleep(1_100_000);
+				$sweep = $sweeps->sweep();
+				self::assertTrue($sweep->isComplete(), (string)$sweep->errorSummary());
+				self::assertSame(0, Server::get(GarbageCollector::class)->collect($sweep)->trashed, 'The placeholder behind the symlink still needs the object');
+			}
+			self::assertContains($outside . '/a.jpg', $sweep->placeholderSample);
+			self::assertFileExists($this->objectPath($original));
+		} finally {
+			unlink($filesDir . '/Linked');
+			unlink($outside . '/loop');
+			self::removeTree($outside);
+		}
+	}
+
+	/**
+	 * A storage whose directory the sweep cannot work out (a hashed id that
+	 * belongs to no user) might hold placeholders: nothing may be deleted.
+	 */
+	public function testStorageOfUnknownLocationMakesTheSweepIncomplete(): void {
+		$uid = $this->createUser();
+		$gone = $this->coldFile($uid, 'gone.jpg');
+		$this->deletePermanently($uid, 'gone.jpg');
+		$db = Server::get(IDBConnection::class);
+		$hashed = md5('home::ghost-' . bin2hex(random_bytes(4)));
+		$insert = $db->getQueryBuilder();
+		$insert->insert('storages')->values(['id' => $insert->createNamedParameter($hashed), 'available' => $insert->createNamedParameter(1)])->executeStatement();
+		try {
+			for ($i = 0; $i < 3; $i++) {
+				[$sweep, $gc] = $this->sweepAndCollect();
+				self::assertFalse($sweep->isComplete());
+				self::assertStringContainsString('Cannot determine the location of storage ' . $hashed, (string)$sweep->errorSummary());
+				self::assertNotNull($gc->notRun);
+			}
+		} finally {
+			$qb = $db->getQueryBuilder();
+			$qb->delete('storages')->where($qb->expr()->eq('id', $qb->createNamedParameter($hashed)))->executeStatement();
+		}
+		self::assertFileExists($this->objectPath($gone));
+	}
+
 	public function testUnreadableDirectoryMakesTheSweepIncomplete(): void {
 		$uid = $this->createUser();
 		$gone = $this->coldFile($uid, 'gone.jpg');
@@ -230,10 +288,26 @@ final class SweepCompletenessTest extends IntegrationTestCase {
 			$real->callForAllUsers($callback, ...$rest);
 			$callback($extra);
 		});
+		return $this->sweepService($users, Server::get(IConfig::class));
+	}
+
+	/**
+	 * The sweep as it runs with `localstorage.allowsymlinks` switched on.
+	 */
+	private function sweepFollowingSymlinks(): SweepService {
+		$real = Server::get(IConfig::class);
+		$config = $this->createMock(IConfig::class);
+		$config->method('getSystemValueString')->willReturnCallback(static fn (string $key, string $default = '') => $real->getSystemValueString($key, $default));
+		$config->method('getSystemValueBool')->willReturnCallback(static fn (string $key, bool $default = false) => $key === 'localstorage.allowsymlinks' ? true : $real->getSystemValueBool($key, $default));
+		$config->method('getSystemValue')->willReturnCallback(static fn (string $key, mixed $default = '') => $real->getSystemValue($key, $default));
+		return $this->sweepService(Server::get(IUserManager::class), $config);
+	}
+
+	private function sweepService(IUserManager $users, IConfig $config): SweepService {
 		return new SweepService(
 			Server::get(Settings::class), Server::get(PlaceholderProvider::class), Server::get(ObjectRepository::class),
 			Server::get(FileIndex::class), Server::get(FileResolver::class), Server::get(RunRepository::class),
-			Server::get(JobLock::class), Server::get(FaultInjector::class), Server::get(IConfig::class), Server::get(IDBConnection::class), $users,
+			Server::get(JobLock::class), Server::get(FaultInjector::class), $config, Server::get(IDBConnection::class), $users,
 			Server::get(ITimeFactory::class), Server::get(LoggerInterface::class),
 		);
 	}

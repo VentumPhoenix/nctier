@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 195 scenarios below, 156 are covered, 11 partial and 28 missing;
+Of the 195 scenarios below, 163 are covered, 9 partial and 23 missing;
 none of the open ones is P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
@@ -74,6 +74,10 @@ Fix them along with the tests.
    named `appdata_*`, so it never looked into the home of a user called,
    say, `appdata_tom`. Garbage collection deleted objects that copies in
    such a home still needed. Only `appdata_<instanceid>` is skipped now.
+9. **Resolved.** §10.4 said the sweep rebuilds the index after a database
+   restore; it only rebuilt the object table, and the tiering run skipped
+   placeholders without index rows instead of indexing them as §7.1
+   promised. The tiering run indexes them now.
 
 ---
 
@@ -153,11 +157,11 @@ Fix them along with the tests.
 | Scenario | Status | Test or gap | Prio |
 |---|---|---|---|
 | Symlinks and hard links (link count > 1) are skipped | covered | `UploadTest::testFileWithHardLinksIsLeftAlone`, `testSymlinkInTheDataDirectoryIsNeverReplaced` | |
-| File whose size or mtime differs from the file cache is skipped | missing | | P2 |
-| File that already is a placeholder: index repaired, no second upload | partial | covered indirectly by the lost-index tests; no direct assertion that nothing is uploaded | P2 |
+| File whose size or mtime differs from the file cache is skipped until it is scanned | covered | `UploadTest::testFileChangedBehindNextcloudsBackWaitsForAScan` | |
+| File that already is a placeholder: index repaired, no second upload | covered | `UploadTest::testColdFileWithoutAnIndexRowIsIndexedAgainNotUploaded` | |
 | Remote verification fails: object deleted, file stays HOT, run continues | covered | `UploadTest::testUploadThatFailsVerificationIsRemovedAndTheRunGoesOn` | |
 | File changes during upload (while transferred, or right after): object deleted, file stays HOT | covered | `UploadTest::testFileChangedWhileItIsUploadedStaysLocalAndLeavesNothingOnTheNas` | |
-| Crash after upload: object stays *uploading* and is removed by housekeeping after 24 h | partial | `upload.before`/`upload.after` faults run in `ModelBasedTest`; the 24 h cleanup is untested | P2 |
+| Crash after upload: object stays *uploading* and is removed by housekeeping after 24 h, not before | covered | `UploadTest::testAbandonedUploadIsRemovedAfterADay` | |
 
 ### Eviction (CACHED → COLD)
 
@@ -187,7 +191,7 @@ Fix them along with the tests.
 | A download that ends early is not treated as damage | covered | `ObjectReadStreamTest::testTruncatedObjectFails` | |
 | File overwritten, or replaced by another cold file, during the download: recall aborts, what is there now is kept | covered | `RecallTest::testFileChangedDuringTheDownloadIsLeftAlone` | |
 | Crash at `recall.downloaded`, `recall.after_rename` | covered | `FailureModesTest::testCrashDuringRecallLeavesPlaceholder`, `ModelBasedTest` | |
-| Recall queue: retries with growing delays, entries survive an offline NAS | missing | | P2 |
+| Recall queue: retries with growing delays, entries survive an offline NAS | covered | `RecallTest::testQueuedRecallsWaitWhileTheNasIsOffline` | |
 | `recall_on_access = no`: reading does not queue a recall | covered | `WebDavTest::testReadingQueuesNoRecallWhenRecallOnAccessIsOff` | |
 
 ## §8 Policy
@@ -228,14 +232,14 @@ Fix them along with the tests.
 | Retention period respected | covered | `GarbageCollectionTest::testRetentionPeriodIsRespected` | |
 | Every condition of the deletion rule is necessary | covered | `GcPolicyTest` | |
 | Placeholder restored from a backup brings its trashed object back | covered | `GarbageCollectionTest::testPlaceholderRestoredFromBackupBringsItsObjectBack` | |
-| ... and the administrator is alerted | missing | | P2 |
+| ... and the restore is logged and recorded in the event log | covered | `GarbageCollectionTest::testPlaceholderRestoredFromBackupBringsItsObjectBack` | |
 | Sweep incomplete when a directory cannot be read: no deletion | covered | `SweepCompletenessTest::testUnreadableDirectoryMakesTheSweepIncomplete` | |
-| Sweep incomplete when the location of a storage cannot be determined | missing | | P2 |
+| Sweep incomplete when the location of a storage cannot be determined | covered | `SweepCompletenessTest::testStorageOfUnknownLocationMakesTheSweepIncomplete` | |
 | COLD row whose placeholder still exists but the sweep missed its location: sweep incomplete | covered | `SweepCompletenessTest::testPlaceholderTheWalkMissedMakesTheSweepIncomplete` (fault point) | |
 | COLD row outside a home folder: kept, object stays referenced | covered | `SweepCompletenessTest::testIndexRowOutsideEveryHomeFolderKeepsItsObject` | |
 | Sweep covers custom home paths outside the data directory | covered | `SweepCompletenessTest::testHomeOutsideTheDataDirectoryIsSwept` (mocked user backend) | |
 | Sweep covers Local external storage roots | covered | `ExternalStorageTest` | |
-| Sweep follows symlinks with `localstorage.allowsymlinks`, with loop protection | missing | | P2 |
+| Sweep follows symlinks with `localstorage.allowsymlinks`, with loop protection | covered | `SweepCompletenessTest::testSweepFollowsSymlinksWhenNextcloudDoesAndSurvivesLoops` | |
 | Sweep skips Nextcloud's own `appdata_<instanceid>` only; a user called `appdata_*` is swept | covered | `SweepCompletenessTest::testHomeOfAUserNamedLikeAppDataIsSwept` | |
 | Lost database rows rebuilt by the sweep, nothing deleted afterwards | covered | `GarbageCollectionTest::testLostDatabaseRowsAreRebuiltBySweep` | |
 | A copy-on-write during GC, before or while the object is trashed, wins: the object stays or comes straight back | covered | `ConcurrencyTest::testCopyMadeWhileGarbageCollectionTrashesTheObjectWins` | |

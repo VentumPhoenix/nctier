@@ -70,6 +70,75 @@ final class UploadTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * Something wrote to the file without telling Nextcloud: its file cache
+	 * entry no longer matches the disk. Uploading what the disk holds would
+	 * replace content Nextcloud does not know about.
+	 */
+	public function testFileChangedBehindNextcloudsBackWaitsForAScan(): void {
+		$uid = $this->createUser();
+		$file = $this->writeFile($uid, 'a.jpg', self::randomContent(200_000));
+		$this->age($file);
+		file_put_contents($this->physicalPath($file), 'appended outside Nextcloud', FILE_APPEND);
+
+		$this->tier();
+		$this->assertNotPlaceholder($this->file($uid, 'a.jpg'));
+		self::assertNull(Server::get(FileIndex::class)->get($file->getId()));
+
+		$this->occ('files:scan', $uid);
+		$this->age($this->file($uid, 'a.jpg'));
+		$content = (string)file_get_contents($this->physicalPath($file));
+		$this->tier();
+		$this->assertPlaceholder($this->file($uid, 'a.jpg'));
+		self::assertSame($content, $this->file($uid, 'a.jpg')->getContent());
+	}
+
+	/**
+	 * After a database restore, cold files have no index rows. The next run
+	 * finds their placeholders and indexes them again; nothing is uploaded a
+	 * second time (design §7.1 step 2).
+	 */
+	public function testColdFileWithoutAnIndexRowIsIndexedAgainNotUploaded(): void {
+		$uid = $this->createUser();
+		$placeholder = $this->coldFile($uid, 'a.jpg', $content = self::randomContent(200_000));
+		$fileId = $this->file($uid, 'a.jpg')->getId();
+		Server::get(\OCP\IDBConnection::class)->getQueryBuilder()->delete('nctier_files')->executeStatement();
+		$onTheNas = $this->objectsOnTheNas();
+
+		$this->uploadOnly();
+
+		$row = Server::get(FileIndex::class)->get($fileId);
+		self::assertSame(FileState::COLD, $row?->state);
+		$object = Server::get(\OCA\NcTier\Db\ObjectRepository::class)->find((int)$row?->objectId);
+		self::assertSame($placeholder->objectKey, $object?->objectKey);
+		self::assertSame($onTheNas, $this->objectsOnTheNas(), 'Nothing is uploaded a second time');
+		self::assertSame($content, $this->file($uid, 'a.jpg')->getContent());
+	}
+
+	/**
+	 * An upload interrupted by a crash leaves an object that nothing refers
+	 * to; garbage collection removes it after a day (design §7.2).
+	 */
+	public function testAbandonedUploadIsRemovedAfterADay(): void {
+		$this->settings->set('gc_retention_days', '0');
+		$objects = Server::get(\OCA\NcTier\Db\ObjectRepository::class);
+		$storeId = (string)$this->settings->storeId();
+		$keys = [];
+		foreach (['old' => time() - 25 * 3600, 'recent' => time() - 3600] as $age => $createdAt) {
+			$keys[$age] = \OCA\NcTier\Store\ObjectPaths::newKey();
+			$objects->createUploading($storeId, $keys[$age], 1000, null, $createdAt);
+			$path = $this->objectPathOfKey($keys[$age]);
+			@mkdir(dirname($path), 0770, true);
+			file_put_contents($path, str_repeat('x', 1000));
+		}
+
+		[, $gc] = $this->sweepAndCollect();
+
+		self::assertSame(1, $gc->staleUploadsRemoved);
+		self::assertFileDoesNotExist($this->objectPathOfKey($keys['old']));
+		self::assertFileExists($this->objectPathOfKey($keys['recent']), 'It may still be running');
+	}
+
+	/**
 	 * @return array<string, array{string}>
 	 */
 	public static function changeMoments(): array {

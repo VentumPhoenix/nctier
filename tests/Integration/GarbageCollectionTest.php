@@ -147,6 +147,11 @@ final class GarbageCollectionTest extends IntegrationTestCase {
 		self::assertSame(1, $gc->restored);
 		self::assertFileExists($this->objectPath($placeholder));
 		self::assertSame($content, $this->file($uid, 'restored.jpg')->getContent());
+		$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+		$qb->select('action')->from('nctier_log')
+			->where($qb->expr()->eq('object_id', $qb->createNamedParameter($this->object($placeholder)->id)))
+			->andWhere($qb->expr()->eq('action', $qb->createNamedParameter('restored-from-trash')));
+		self::assertNotFalse($qb->executeQuery()->fetchOne(), 'The restore is recorded in the event log');
 	}
 
 	public function testAuditFindsMissingObjectsAndSuspendsGarbageCollection(): void {

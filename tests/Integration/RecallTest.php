@@ -77,6 +77,46 @@ final class RecallTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * Files opened in the web are brought back in the background. While the
+	 * NAS is offline the requests wait, with growing delays, and are served
+	 * once it is back (design §10.2).
+	 */
+	public function testQueuedRecallsWaitWhileTheNasIsOffline(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'a.jpg', $content = self::randomContent(200_000));
+		$fileId = $this->file($uid, 'a.jpg')->getId();
+		$queue = Server::get(\OCA\NcTier\Db\RecallQueue::class);
+		$queue->request($fileId, time());
+		$online = $this->stores->config();
+
+		$this->stores->saveConfig(new \OCA\NcTier\Store\StoreConfig('local', ['path' => '/srv/nas/not-mounted-' . bin2hex(random_bytes(3))]));
+		$this->stores->markUp();
+		try {
+			$this->runRecallJob();
+			self::assertSame(1, $queue->attempts($fileId));
+			self::assertNotContains($fileId, $queue->due(time() + 60, 100), 'The next attempt waits');
+			$this->runRecallJob();
+			self::assertSame(1, $queue->attempts($fileId), 'Nothing is tried while the NAS is known to be offline');
+		} finally {
+			$this->stores->saveConfig($online);
+			$this->stores->markUp();
+		}
+		$this->assertPlaceholder($this->file($uid, 'a.jpg'));
+
+		// Later: the delay has passed and the NAS is back.
+		$queue->defer($fileId, 'test: due now', time());
+		$this->runRecallJob();
+		self::assertSame(0, $queue->count());
+		self::assertSame($content, file_get_contents($this->physicalPath($this->file($uid, 'a.jpg'))));
+	}
+
+	private function runRecallJob(): void {
+		$job = Server::get(\OCA\NcTier\BackgroundJob\RecallJob::class);
+		$method = new \ReflectionMethod($job, 'run');
+		$method->invoke($job, null);
+	}
+
+	/**
 	 * @return array<string, array{string}>
 	 */
 	public static function readers(): array {
