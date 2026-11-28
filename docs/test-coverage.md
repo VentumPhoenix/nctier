@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 196 scenarios below, 182 are covered, 1 partial and 13 missing;
+Of the 196 scenarios below, 185 are covered, 1 partial and 10 missing;
 none of the open ones is P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
@@ -129,7 +129,7 @@ Fix them along with the tests.
 | Wrapper active on home storages | covered | `LifecycleTest::testWrapperIsActiveOnHomeStorage` | |
 | Wrapper on Local external storages | covered | `ExternalStorageTest` | |
 | Shared mounts are not wrapped a second time; non-Local external storages are not wrapped | covered | `NextcloudFeaturesTest::testShareRecipientCopiesAColdFile`, `ExternalStorageTest::testCopyToANonLocalExternalStorageCarriesTheRealContent` | |
-| Wrapper on the root storage (group folders) | missing | needs the groupfolders app | P2 |
+| Wrapper on group folders | covered | `GroupFolderTest` | |
 | `fopen(r)` on a cold file streams verified content, records access, queues recall | covered | `LifecycleTest`, `WebDavTest::testSyncClientsSeeNoChangeThroughTheWholeLifecycle` | |
 | `fopen(w)` and full overwrite replace the placeholder | covered | `LifecycleTest::testOverwriteReplacesPlaceholder`, `WebDavTest::testNasOfflineOverHttp` | |
 | `fopen(x, x+)` on an existing cold file fails as on any file | covered | `WrapperTest::testExclusiveCreateOverAColdFileFailsLikeOverAnyFile` | |
@@ -144,7 +144,7 @@ Fix them along with the tests.
 | `copy` of a file is copy-on-write | covered | `NextcloudFeaturesTest::testCopyIsCopyOnWrite` | |
 | `copy` of a folder with nested cold files | covered | `NextcloudFeaturesTest::testCopyOfFolderWithColdFiles` | |
 | `copyFromStorage` from another Local-backed storage stays a sparse placeholder: into a Local external storage, from a share into the recipient's home | covered | `ExternalStorageTest`, `NextcloudFeaturesTest::testShareRecipientCopiesAColdFile` | |
-| ... into a group folder | missing | needs the groupfolders app | P2 |
+| ... into a group folder: a valid placeholder, written byte for byte by the group folder's wrappers | covered | `GroupFolderTest::testColdFileCopiedIntoAGroupFolderStaysAPlaceholder` | |
 | Copy of a cold file to a non-Local storage carries the real content (stream copy) | covered | `ExternalStorageTest::testCopyToANonLocalExternalStorageCarriesTheRealContent` | |
 | `rename`/move keeps placeholder and file id | covered | `NextcloudFeaturesTest::testMoveKeepsPlaceholderAndFileId` | |
 | `moveFromStorage` between users (`occ files:transfer-ownership`) keeps placeholders and objects | covered | `NextcloudFeaturesTest::testTransferOwnershipMovesColdFilesAsTheyAre` | |
@@ -338,7 +338,7 @@ Fix them along with the tests.
 | Quota unchanged by tiering, and still enforced | covered | `WebDavTest::testQuotaIsUnchangedByTiering` | |
 | Chunked upload (WebDAV chunking v2) over a cold file; the old content stays a version | covered | `WebDavTest::testChunkedUploadOverAColdFile` | |
 | A share recipient writes to a shared cold file; the owner keeps the old content as a version | covered | `WebDavTest::testShareRecipientSavesASharedColdFile` | |
-| Group folders serve placeholders that were moved there | missing | | P2 |
+| Group folders serve placeholders that were moved there; the sweep keeps their objects; `recall --all` lists them | covered | `GroupFolderTest::testColdFileMovedIntoAGroupFolderIsServedAndKeepsItsObject` | |
 | Files flagged as encrypted (end-to-end, server-side left-overs) are never tiered | covered | `LifecycleTest::testFilesMarkedEncryptedAreNeverTiered` | |
 | Server-side encryption enabled after files went cold: tiering stops, also with `--force`, the problem is shown, tiering resumes once it is off | covered | `EnvironmentChecksTest::testTieringStopsWhileServerSideEncryptionIsEnabled` (encryption flag only) | |
 | ... and cold files stay readable with the encryption app really enabled | missing | needs an instance with an encryption module | P2 |

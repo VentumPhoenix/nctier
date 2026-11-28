@@ -1,0 +1,128 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 VentumPhoenix
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\NcTier\Tests\Integration;
+
+use OCA\NcTier\Command\Recall;
+use OCA\NcTier\Storage\TieringWrapper;
+use OCP\Files\File;
+use OCP\IGroupManager;
+use OCP\IUserManager;
+use OCP\Server;
+use Symfony\Component\Console\Tester\CommandTester;
+
+/**
+ * Group folders are not a tiering source in 0.1, but cold files that users
+ * move or copy into one must keep working (design §1, §6.1, §13).
+ */
+final class GroupFolderTest extends IntegrationTestCase {
+	private string $group;
+	private string $mountPoint;
+	private ?string $folderId = null;
+
+	protected function setUp(): void {
+		parent::setUp();
+		\OC_App::loadApp('groupfolders');
+		$this->settings->set('gc_retention_days', '0');
+		$this->settings->set('remote_trash_days', '1');
+		$this->group = 'team-' . bin2hex(random_bytes(4));
+		Server::get(IGroupManager::class)->createGroup($this->group);
+		$this->mountPoint = 'Team ' . bin2hex(random_bytes(3));
+		$this->folderId = trim($this->occ('groupfolders:create', $this->mountPoint));
+		self::assertMatchesRegularExpression('/^\d+$/', $this->folderId);
+		$this->occ('groupfolders:group', $this->folderId, $this->group, 'write', 'share', 'delete');
+	}
+
+	protected function tearDown(): void {
+		if ($this->folderId !== null) {
+			$this->occ('groupfolders:delete', '--force', $this->folderId);
+		}
+		Server::get(IGroupManager::class)->get($this->group)?->delete();
+		parent::tearDown();
+	}
+
+	public function testColdFileMovedIntoAGroupFolderIsServedAndKeepsItsObject(): void {
+		$uid = $this->member();
+		$original = $this->coldFile($uid, 'a.jpg', $content = self::randomContent(300_000));
+		$this->loginAsUser($uid);
+
+		$this->file($uid, 'a.jpg')->move($this->userFolder($uid)->getPath() . '/' . $this->mountPoint . '/a.jpg');
+
+		$moved = $this->file($uid, $this->mountPoint . '/a.jpg');
+		self::assertTrue($this->placeholderInGroupFolder($moved)->sameObjectAs($original), 'Moved as a placeholder');
+		self::assertSame($content, $moved->getContent());
+		for ($i = 0; $i < 3; $i++) {
+			[$sweep, $gc] = $this->sweepAndCollect();
+			self::assertTrue($sweep->isComplete(), (string)$sweep->errorSummary());
+			self::assertSame(0, $gc->trashed, 'The placeholder in the group folder still needs the object');
+		}
+		self::assertSame($content, $this->file($uid, $this->mountPoint . '/a.jpg')->getContent());
+
+		// It cannot be brought back by recall --all, and says so.
+		$tester = new CommandTester(Server::get(Recall::class));
+		self::assertSame(1, $tester->execute(['--all' => true]));
+		self::assertStringContainsString('1 cold files are left', $tester->getDisplay());
+	}
+
+	/**
+	 * In a group folder nctier sits above the folder's quota and ACL
+	 * wrappers, so it lets them do the copy: Nextcloud copies the bytes of
+	 * the placeholder. The copy is a valid placeholder, though not a sparse
+	 * one (design §13).
+	 */
+	public function testColdFileCopiedIntoAGroupFolderStaysAPlaceholder(): void {
+		$uid = $this->member();
+		$original = $this->coldFile($uid, 'a.jpg', $content = self::randomContent(300_000));
+		$this->loginAsUser($uid);
+
+		$this->file($uid, 'a.jpg')->copy($this->userFolder($uid)->getPath() . '/' . $this->mountPoint . '/copy.jpg');
+
+		$copy = $this->file($uid, $this->mountPoint . '/copy.jpg');
+		self::assertTrue($this->placeholderInGroupFolder($copy)->sameObjectAs($original), 'Copied as a placeholder, not downloaded');
+		self::assertSame($content, $copy->getContent());
+
+		$this->deletePermanently($uid, 'a.jpg');
+		for ($i = 0; $i < 3; $i++) {
+			[, $gc] = $this->sweepAndCollect();
+			self::assertSame(0, $gc->trashed);
+		}
+		self::assertSame($content, $this->file($uid, $this->mountPoint . '/copy.jpg')->getContent());
+	}
+
+	private function member(): string {
+		$uid = $this->createUser();
+		Server::get(IGroupManager::class)->get($this->group)?->addUser(Server::get(IUserManager::class)->get($uid));
+		return $uid;
+	}
+
+	private function placeholderInGroupFolder(File $file): \OCA\NcTier\Placeholder\Placeholder {
+		$placeholder = Server::get(\OCA\NcTier\Service\PlaceholderProvider::class)->files()->readFromPath($this->physicalPathInGroupFolder($file));
+		self::assertNotNull($placeholder, $file->getPath() . ' should be a placeholder');
+		return $placeholder;
+	}
+
+	/**
+	 * A group folder is a jail on the root storage: its paths are relative to
+	 * the folder, the wrapper below it works with paths of the root storage.
+	 */
+	private function physicalPathInGroupFolder(File $file): string {
+		$storage = $file->getStorage();
+		$path = $file->getInternalPath();
+		while ($storage instanceof \OC\Files\Storage\Wrapper\Wrapper) {
+			if ($storage instanceof TieringWrapper) {
+				return $storage->physicalPath($path);
+			}
+			if ($storage instanceof \OC\Files\Storage\Wrapper\Jail) {
+				$path = $storage->getUnjailedPath($path);
+			}
+			$storage = $storage->getWrapperStorage();
+		}
+		self::fail('Group folders live on the wrapped root storage');
+	}
+}

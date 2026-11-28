@@ -759,7 +759,7 @@ Settings live in app config. Store credentials are encrypted with Nextcloud's
 | Antivirus | files are scanned on upload while hot |
 | Server-side encryption | not supported, tiering refuses to start. Disable tiering and recall everything before enabling encryption |
 | End-to-end encryption | works: encrypted files are opaque blobs, excluded by default MIME filter |
-| Group folders | served correctly; not a tiering source in 0.1 |
+| Group folders | served correctly; not a tiering source in 0.1. A cold file moved into a group folder stays a sparse placeholder. A copy into one is made by the group folder's own wrappers (quota, ACL), which nctier must not bypass: it is a valid placeholder written byte for byte, so it uses its full size on disk. `recall --all` lists placeholders in group folders, which have to be moved into a home folder before the app is removed |
 | External storages (non-Local) | not touched |
 | Object storage as primary | not supported |
 

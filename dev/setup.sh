@@ -45,6 +45,8 @@ docker compose exec -T nextcloud chown www-data:www-data /var/www/html/config/nc
 occ app:enable nctier
 # Local external storages are wrapped and swept too; the tests mount some.
 occ app:enable files_external
+# Group folders: cold files moved or copied into one must keep working.
+occ app:install groupfolders || occ app:enable groupfolders
 # Circles fails on full file-system setups for users created by the tests.
 occ app:disable circles || true
 occ background:cron
