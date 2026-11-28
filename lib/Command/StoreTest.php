@@ -68,6 +68,8 @@ class StoreTest extends Command {
 				$store->deleteUnreferenced($key);
 			}
 			$output->writeln(sprintf('  round trip: ok (%.2f s, verified by %s)', microtime(true) - $started, $result->verification));
+			// Cold files open again right away, not only after the next health check.
+			$this->stores->markUp();
 			return 0;
 		} catch (\Throwable $e) {
 			$output->writeln('<error>' . $e->getMessage() . '</error>');
