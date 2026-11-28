@@ -27,13 +27,26 @@ if [ "$installed" != yes ]; then
 	exit 1
 fi
 
+# The entrypoint keeps writing config.php for a moment after the
+# installation finished; it is done once Apache answers.
+for _ in $(seq 1 60); do
+	if docker compose exec -T nextcloud curl -fsS http://localhost/status.php 2>/dev/null | grep -q '"installed":true'; then
+		break
+	fi
+	sleep 2
+done
+
+# Test settings live in their own config file (Nextcloud merges
+# config/*.config.php). Adding a file cannot race with the entrypoint's
+# rewrites of config.php.
+docker compose cp nctier-dev.config.php nextcloud:/var/www/html/config/nctier-dev.config.php
+docker compose exec -T nextcloud chown www-data:www-data /var/www/html/config/nctier-dev.config.php
+
 occ app:enable nctier
 # Circles fails on full file-system setups for users created by the tests.
 occ app:disable circles || true
 occ background:cron
-occ config:system:set nctier.testing --value=true --type=boolean
-occ config:system:set loglevel --value=1 --type=integer
-occ config:system:set filelocking.enabled --value=true --type=boolean
+occ config:system:get nctier.testing
 occ status
 
 echo

@@ -34,11 +34,11 @@ services:
     restart: unless-stopped
 
   # Mounting the app into custom_apps makes Docker create that directory as
-  # root, and the Nextcloud installer refuses a non-writable app directory.
+  # root, and the Nextcloud installer refuses directories it cannot write.
   # Create it with the right owner before Nextcloud starts.
   prepare:
     image: busybox:1.36
-    command: sh -c "mkdir -p /var/www/html/custom_apps && chown 33:33 /var/www/html /var/www/html/custom_apps && mkdir -p /srv/nas && chown 33:33 /srv/nas"
+    command: sh -c "mkdir -p /var/www/html/custom_apps /srv/nas && chown 33:33 /var/www/html /var/www/html/custom_apps /srv/nas"
     volumes:
       - html:/var/www/html
       - nas:/srv/nas
