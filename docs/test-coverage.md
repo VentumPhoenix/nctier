@@ -16,8 +16,8 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 194 scenarios below, 124 are covered, 17 partial and 53 missing;
-1 of the open ones is P1. The §14 table only refers back to rows elsewhere
+Of the 195 scenarios below, 129 are covered, 17 partial and 49 missing;
+none of the open ones is P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
 ## Read this first
@@ -85,7 +85,7 @@ Fix them along with the tests.
 | Notice text explains the file | covered | `PlaceholderFormatTest::testHeaderIsSelfExplanatory` | |
 | Damaged placeholder: reads fail, never raw bytes | covered | `FailureModesTest::testDamagedPlaceholderIsNeverServedAsContent` | |
 | Damaged placeholder: GC suspended | covered | `GarbageCollectionTest::testDamagedPlaceholderSuspendsGarbageCollection` | |
-| Damaged placeholder: administrator notified | missing | no test looks at notifications at all (see §10.2) | P1 |
+| Damaged placeholder: administrators notified once, with its path; withdrawn once it is gone | covered | `NotificationsTest::testDamagedPlaceholderIsNotifiedWithItsPathUntilItIsGone` | |
 | Forged placeholder (valid structure, wrong secret, another user's object key) uploaded by a user: never served, neither as the other user's content nor as raw bytes; recall refused | covered | `WrapperTest::testForgedPlaceholderPointingAtAnotherUsersObjectIsNeverServed` | |
 | Permissions and owner of the original are kept on the placeholder | missing | | P3 |
 | Temp names, long file names within limits | covered | `PlaceholderFileTest` | |
@@ -261,7 +261,7 @@ Fix them along with the tests.
 | Previews of tiered photos while offline | missing | | P2 |
 | Tiering, recall, eviction, GC pause and resume | partial | `ModelBasedTest` toggles the NAS; no test asserts the pause itself | P2 |
 | Circuit breaker fails fast and closes again | partial | used by `WebDavTest`, not asserted | P2 |
-| Offline longer than the threshold: administrators notified | missing | | P2 |
+| Offline longer than 30 minutes: administrators notified, not before; withdrawn once back | covered | `NotificationsTest::testOfflineNasIsNotifiedOnlyWhenItStaysOffline` | |
 
 ### Background jobs and notifications
 
@@ -270,8 +270,9 @@ Fix them along with the tests.
 | Each job runs and does its work | covered | `AdministrationTest::testBackgroundJobsRun` | |
 | Lease: two overlapping runs of the same job never work at once, also across processes; an expired lease is taken over | covered | `ConcurrencyTest::testOverlappingRunsOfTheSameJobNeverWorkAtOnce` | |
 | Maintenance schedule: sweep and audit weekly, manifest and log pruning daily | partial | manifest only | P3 |
-| Each problem (store offline, marker mismatch, missing objects, damaged placeholders, incomplete or overdue sweep, low disk) creates a notification | missing | `Notifier`, `ProblemNotifications` and most of `HealthService` are never tested | P2 |
-| Notification withdrawn once the problem is resolved | missing | | P2 |
+| Each problem creates a notification for administrators, once | covered | `NotificationsTest` end to end for damaged placeholders and an offline NAS; the other problems go through the same path and are asserted as health problems in their own tests | |
+| Notification withdrawn once the problem is resolved | covered | `NotificationsTest` | |
+| Notification shown with its message and a link to the admin page | covered | `NotificationsTest::testNotificationIsShownWithItsMessageAndALinkToTheAdminPage` | |
 
 ### Commands (`occ`)
 
