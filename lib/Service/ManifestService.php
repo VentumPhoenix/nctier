@@ -36,7 +36,9 @@ class ManifestService {
 	 */
 	public function write(): int {
 		$storeId = $this->settings->storeId();
-		if ($storeId === null) {
+		// A read-only clone must not replace the manifest of the instance
+		// that owns the store: it is that instance's disaster-recovery list.
+		if ($storeId === null || $this->settings->readOnlyStore()) {
 			return 0;
 		}
 		$store = $this->stores->store();

@@ -27,6 +27,10 @@ versions with a suffix such as `-beta.1` are pre-releases.
 - With "never delete" switched on, an object in the remote trash was no
   longer brought back when a placeholder for it reappeared, so that file
   stayed unreadable. Restoring now happens whatever stops deletions.
+- A read-only store, meant for a deliberate clone, still received the daily
+  manifest, which replaced the manifest of the instance that owns the
+  store, and the test object of the connection test. Nothing is written to
+  a read-only store any more, and `--confirm-instance` refuses on one.
 - A tiering run failed with an exception when the store marker did not
   match or the store was read-only. It now reports why it did not run.
 

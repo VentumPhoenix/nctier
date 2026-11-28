@@ -195,6 +195,11 @@ class AdminController extends Controller {
 			} else {
 				$steps[] = 'Not initialised yet';
 			}
+			if ($this->settings->readOnlyStore()) {
+				$steps[] = 'The store is configured read-only: no test object was written';
+				$this->stores->markUp();
+				return new JSONResponse(['ok' => true, 'steps' => $steps]);
+			}
 			$temp = $this->tempManager->getTemporaryFile();
 			$data = random_bytes(256 * 1024);
 			file_put_contents($temp, $data);

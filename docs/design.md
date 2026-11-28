@@ -582,8 +582,15 @@ that production still needs. Every run therefore writes a heartbeat with a
 random per-run nonce to `instances/<instanceid>.json`, and each instance keeps
 the nonces it wrote. Before deleting anything, GC reads the heartbeat. A nonce
 it did not write means another instance is using the store under the same
-identity: GC suspends and administrators are notified. A *read-only* store
-setting is provided for intentional clones.
+identity: GC suspends and administrators are notified. If the alarm is
+false (after a database restore the instance no longer knows its own last
+nonce), `occ nctier:sweep --confirm-instance` writes a new heartbeat.
+
+A *read-only* store setting is provided for intentional clones, such as a
+staging copy that shares the production store. Such an instance only reads
+cold files. It writes nothing at all to the store: no uploads, heartbeats,
+manifests (which would replace production's disaster-recovery list),
+garbage collection or test objects.
 
 ---
 

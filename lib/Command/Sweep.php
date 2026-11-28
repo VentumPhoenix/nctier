@@ -11,6 +11,7 @@ namespace OCA\NcTier\Command;
 
 use OCA\NcTier\Service\InstanceHeartbeat;
 use OCA\NcTier\Service\Maintenance;
+use OCA\NcTier\Service\Settings;
 use OCA\NcTier\Service\StoreProvider;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -22,6 +23,7 @@ class Sweep extends Command {
 		private readonly Maintenance $maintenance,
 		private readonly InstanceHeartbeat $heartbeat,
 		private readonly StoreProvider $stores,
+		private readonly Settings $settings,
 	) {
 		parent::__construct();
 	}
@@ -36,6 +38,10 @@ class Sweep extends Command {
 
 	protected function execute(InputInterface $input, OutputInterface $output): int {
 		if ($input->getOption('confirm-instance')) {
+			if ($this->settings->readOnlyStore()) {
+				$output->writeln('<error>The store is configured read-only: this instance does not own it and writes no heartbeat.</error>');
+				return 1;
+			}
 			$this->heartbeat->beat($this->stores->store());
 			$output->writeln('Confirmed: this instance now owns the store heartbeat.');
 		}

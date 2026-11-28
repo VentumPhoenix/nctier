@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\NcTier\Command;
 
+use OCA\NcTier\Service\Settings;
 use OCA\NcTier\Service\StoreIdentity;
 use OCA\NcTier\Service\StoreProvider;
 use OCA\NcTier\Store\ObjectPaths;
@@ -24,6 +25,7 @@ class StoreTest extends Command {
 		private readonly StoreProvider $stores,
 		private readonly StoreIdentity $identity,
 		private readonly ITempManager $tempManager,
+		private readonly Settings $settings,
 	) {
 		parent::__construct();
 	}
@@ -49,6 +51,11 @@ class StoreTest extends Command {
 			}
 			$this->identity->assertMatches($store);
 			$output->writeln('  marker: matches store id ' . $marker['storeId']);
+			if ($this->settings->readOnlyStore()) {
+				$output->writeln('  round trip: skipped, the store is configured read-only');
+				$this->stores->markUp();
+				return 0;
+			}
 
 			$temp = $this->tempManager->getTemporaryFile();
 			$data = random_bytes(256 * 1024);
