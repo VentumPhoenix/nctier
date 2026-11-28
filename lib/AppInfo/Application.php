@@ -11,6 +11,7 @@ namespace OCA\NcTier\AppInfo;
 
 use OCA\NcTier\Listener\AccessListener;
 use OCA\NcTier\Listener\FilesystemSetupListener;
+use OCA\NcTier\Notification\Notifier;
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
@@ -28,8 +29,11 @@ class Application extends App implements IBootstrap {
 	public function register(IRegistrationContext $context): void {
 		$context->registerEventListener(BeforeFileSystemSetupEvent::class, FilesystemSetupListener::class);
 		$context->registerEventListener(BeforeNodeReadEvent::class, AccessListener::class);
+		$context->registerNotifierService(Notifier::class);
 	}
 
 	public function boot(IBootContext $context): void {
+		// Nothing to do at boot: the storage wrapper is registered by
+		// FilesystemSetupListener right before each file system setup.
 	}
 }
