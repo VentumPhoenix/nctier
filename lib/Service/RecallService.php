@@ -77,6 +77,12 @@ class RecallService {
 			return Outcome::busy($e->getMessage());
 		} catch (StoreUnavailableException $e) {
 			return Outcome::failed('cold storage unreachable: ' . $e->getMessage());
+		} catch (VerificationFailedException $e) {
+			$this->logger->critical('Recall of {path} refused: {message}', ['app' => 'nctier', 'path' => $file->node->getPath(), 'message' => $e->getMessage()]);
+			return Outcome::failed('remote copy failed verification: ' . $e->getMessage());
+		} catch (\Throwable $e) {
+			$this->logger->error('Recall of {path} failed', ['app' => 'nctier', 'path' => $file->node->getPath(), 'exception' => $e]);
+			return Outcome::failed($e->getMessage());
 		}
 		return Outcome::done($placeholder->size);
 	}

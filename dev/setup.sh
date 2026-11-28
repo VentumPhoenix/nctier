@@ -28,6 +28,8 @@ if [ "$installed" != yes ]; then
 fi
 
 occ app:enable nctier
+# Circles fails on full file-system setups for users created by the tests.
+occ app:disable circles || true
 occ background:cron
 occ config:system:set nctier.testing --value=true --type=boolean
 occ config:system:set loglevel --value=1 --type=integer

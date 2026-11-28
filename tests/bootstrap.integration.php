@@ -23,4 +23,9 @@ if (!\OC::$server->getAppManager()->isEnabledForUser('nctier')) {
 	fwrite(STDERR, "The nctier app is not enabled\n");
 	exit(1);
 }
+// The crash-safety tests rely on fault injection, which only works in test mode.
+if (!\OC::$server->getConfig()->getSystemValueBool('nctier.testing', false)) {
+	fwrite(STDERR, "config.php must contain 'nctier.testing' => true (occ config:system:set nctier.testing --value=true --type=boolean)\n");
+	exit(1);
+}
 \OC_App::loadApp('nctier');

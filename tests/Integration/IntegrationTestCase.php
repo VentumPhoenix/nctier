@@ -67,6 +67,7 @@ abstract class IntegrationTestCase extends TestCase {
 	protected function tearDown(): void {
 		$this->settings->set('fault_points', '');
 		$this->stores->markUp();
+		$this->logout();
 		foreach ($this->users as $uid) {
 			Server::get(IUserManager::class)->get($uid)?->delete();
 		}
@@ -93,6 +94,56 @@ abstract class IntegrationTestCase extends TestCase {
 
 	protected function userFolder(string $uid): Folder {
 		return Server::get(IRootFolder::class)->getUserFolder($uid);
+	}
+
+	/**
+	 * Make $uid the current user, so that file hooks (versions, trash bin)
+	 * fire for their files the way they do in a web request.
+	 */
+	protected function loginAsUser(string $uid): void {
+		\OC_Util::tearDownFS();
+		\OC_User::setUserId('');
+		\OC\Files\Filesystem::tearDown();
+		\OC_User::setUserId($uid);
+		\OC_Util::setupFS($uid);
+		$this->userFolder($uid);
+	}
+
+	protected function logout(): void {
+		\OC_Util::tearDownFS();
+		\OC_User::setUserId('');
+		\OC\Files\Filesystem::tearDown();
+	}
+
+	/**
+	 * Path of a placeholder's object in the local test store.
+	 */
+	protected function objectPath(Placeholder $placeholder): string {
+		return $this->storeDir . '/' . \OCA\NcTier\Store\ObjectPaths::object($placeholder->objectKey);
+	}
+
+	protected function uploadOnly(): void {
+		$report = Server::get(TieringRunner::class)->runUploads(new RunOptions(false, true));
+		self::assertNull($report->notRun, 'Uploads did not run: ' . $report->notRun);
+		self::assertSame([], $report->errors, 'Upload errors');
+	}
+
+	protected function evictOnly(): \OCA\NcTier\Service\RunReport {
+		$report = Server::get(TieringRunner::class)->runEvictions(new RunOptions(false, true));
+		self::assertNull($report->notRun, 'Evictions did not run: ' . $report->notRun);
+		return $report;
+	}
+
+	protected function injectFault(string $points): void {
+		$this->settings->set('fault_points', $points);
+	}
+
+	/**
+	 * No temporary nctier files may be left behind in a directory.
+	 */
+	protected function assertNoTempFiles(string $directory): void {
+		$leftovers = array_filter(scandir($directory) ?: [], static fn (string $n): bool => \OCA\NcTier\Placeholder\PlaceholderFile::isTempName($n));
+		self::assertSame([], array_values($leftovers), 'Temporary files left behind in ' . $directory);
 	}
 
 	protected function writeFile(string $uid, string $path, string $content): File {
