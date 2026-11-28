@@ -156,6 +156,10 @@ class SweepService {
 
 	private function walk(string $root, bool $isDataDirectory, string $storeId, int $runId, SweepReport $report): void {
 		$followSymlinks = $this->config->getSystemValueBool('localstorage.allowsymlinks', false);
+		// Nextcloud's own app data (previews and the like). Only this exact
+		// directory: a user may be called "appdata_something", and the home
+		// of such a user must be swept like any other.
+		$appData = 'appdata_' . $this->config->getSystemValueString('instanceid', '');
 		$files = $this->placeholders->files();
 		$visited = [];
 		$stack = [$root];
@@ -171,7 +175,7 @@ class SweepService {
 				if ($name === '.' || $name === '..') {
 					continue;
 				}
-				if ($isDataDirectory && $dir === $root && str_starts_with($name, 'appdata_')) {
+				if ($isDataDirectory && $dir === $root && $name === $appData) {
 					continue;
 				}
 				$path = $dir . '/' . $name;

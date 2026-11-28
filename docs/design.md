@@ -477,7 +477,8 @@ same second, the rules treat their order as unknown and keep the object.
 
 A sweep walks every location where placeholders can exist:
 
-- the whole data directory, except `appdata_*`
+- the whole data directory, except Nextcloud's own `appdata_<instanceid>`
+  (only that one directory: a user may be called `appdata_something`)
 - user homes outside the data directory (custom home paths)
 - all Local external storage roots
 
