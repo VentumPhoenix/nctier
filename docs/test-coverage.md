@@ -16,8 +16,8 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 194 scenarios below, 111 are covered, 17 partial and 66 missing;
-11 of the open ones are P1. The §14 table only refers back to rows elsewhere
+Of the 194 scenarios below, 119 are covered, 17 partial and 58 missing;
+5 of the open ones are P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
 ## Read this first
@@ -160,11 +160,11 @@ Fix them along with the tests.
 | Object deleted, truncated or with wrong bytes at re-verification: file back to HOT, object marked missing, health problem, tiering paused; way out with `--forget-lost` | covered | `EvictionTest::testUploadLostDuringTheSettlePeriodKeepsTheFileLocal` | |
 | File changed (size or mtime) since upload: back to HOT | covered | `FailureModesTest::testFileChangedAfterUploadStaysLocal` | |
 | Same size and mtime but different content: the SHA-256 check catches it, the next run uploads the new content | covered | `EvictionTest::testContentChangedWithoutChangingSizeOrMtimeStaysLocal` | |
-| File locked by a writer: eviction skips it this run | missing | | P1 |
-| Writer bypassing locks during the swap: original restored from the open handle, `.nctier-restore-*` kept | missing | `FileSwap` `fstat` branch never runs in a test | P1 |
+| File held open (locked) by somebody: eviction skips it this run, the reader gets every byte | covered | `ConcurrencyTest::testEvictionSkipsAFileThatIsBeingRead` | |
+| Writer bypassing locks during the swap: its write is put back from the open handle, the file is hot again | covered | `ConcurrencyTest::testWriteAroundTheSwapByAWriterThatIgnoresLocksIsKept` | |
 | Crash at `evict.temp_created`, `evict.before_rename`, `evict.after_rename` | covered | `FailureModesTest::testCrashBeforeSwapLeavesOriginal`, `testCrashAfterSwapIsCompletedLater` | |
-| Stale `.part` files older than 24 h removed by the sweep, younger ones kept | missing | | P2 |
-| `.nctier-restore-*` files are never removed automatically | missing | | P2 |
+| Stale `.part` files older than 24 h removed by the sweep, younger ones kept | covered | `ConcurrencyTest::testSweepRemovesStaleTemporaryFilesButNeverRestoredContent` | |
+| `.nctier-restore-*` files are never removed automatically | covered | `ConcurrencyTest::testSweepRemovesStaleTemporaryFilesButNeverRestoredContent` | |
 | Eviction after the cache TTL, reusing the remote copy | covered | `LifecycleTest::testRecallAndEvictAgainWithoutNewUpload` | |
 | Over the cache budget: least recently used first | partial | budget 0 evicts (`WebDavTest`); the order is untested | P3 |
 
@@ -231,7 +231,7 @@ Fix them along with the tests.
 | Sweep follows symlinks with `localstorage.allowsymlinks`, with loop protection | missing | | P2 |
 | Sweep skips Nextcloud's own `appdata_<instanceid>` only; a user called `appdata_*` is swept | covered | `SweepCompletenessTest::testHomeOfAUserNamedLikeAppDataIsSwept` | |
 | Lost database rows rebuilt by the sweep, nothing deleted afterwards | covered | `GarbageCollectionTest::testLostDatabaseRowsAreRebuiltBySweep` | |
-| A copy-on-write during GC bumps `last_ref_at` and wins against trashing | missing | needs two processes, see "Cross-cutting" | P1 |
+| A copy-on-write during GC, before or while the object is trashed, wins: the object stays or comes straight back | covered | `ConcurrencyTest::testCopyMadeWhileGarbageCollectionTrashesTheObjectWins` | |
 | Same-second events are treated as "keep" | partial | `GcPolicyTest` (unit) only | P2 |
 | User deleted: their objects are collected after retention, nobody else's | covered | `SweepCompletenessTest::testObjectsOfADeletedUserAreCollected` | |
 | Audit: missing object suspends GC and tiering; found again resumes | covered | `GarbageCollectionTest::testAuditFindsMissingObjectsAndSuspendsGarbageCollection`, `testTieringPausesWhileObjectsAreMissing` | |
@@ -264,7 +264,7 @@ Fix them along with the tests.
 | Scenario | Status | Test or gap | Prio |
 |---|---|---|---|
 | Each job runs and does its work | covered | `AdministrationTest::testBackgroundJobsRun` | |
-| Lease: two overlapping runs of the same job never work at once | missing | | P1 |
+| Lease: two overlapping runs of the same job never work at once, also across processes; an expired lease is taken over | covered | `ConcurrencyTest::testOverlappingRunsOfTheSameJobNeverWorkAtOnce` | |
 | Maintenance schedule: sweep and audit weekly, manifest and log pruning daily | partial | manifest only | P3 |
 | Each problem (store offline, marker mismatch, missing objects, damaged placeholders, incomplete or overdue sweep, low disk) creates a notification | missing | `Notifier`, `ProblemNotifications` and most of `HealthService` are never tested | P2 |
 | Notification withdrawn once the problem is resolved | missing | | P2 |
@@ -336,7 +336,7 @@ Each row of the design's failure table, and where it is covered above.
 | NAS power loss right after upload | covered | settle period and re-verification (§7 Eviction) |
 | Upload corrupted in transit | covered | store contract, and the pipeline's cleanup (§7 Upload) |
 | File modified during upload | covered | §7 Upload |
-| Writer bypassing locks during commit | missing | §7 Eviction |
+| Writer bypassing locks during commit | covered | §7 Eviction, Cross-cutting |
 | Crash anywhere | covered | fault points in `FailureModesTest`, `ModelBasedTest` |
 | Database restored or lost | covered | §10 Disaster recovery |
 | App disabled | missing | §10 Removing the app |
@@ -351,8 +351,8 @@ Each row of the design's failure table, and where it is covered above.
 | Scenario | Status | Test or gap | Prio |
 |---|---|---|---|
 | Model-based random test of user and tiering operations with faults, lost index, NAS offline | covered | `ModelBasedTest` (one user, one process) | |
-| Concurrency: a user writes or reads a file while it is evicted or recalled, in another process | missing | | P1 |
-| Concurrency: GC while a copy-on-write creates a reference | missing | | P1 |
+| Concurrency: a client uploads over WebDAV while the file is evicted, or downloads it while it is recalled (another process) | covered | `WebDavTest::testUploadDuringAnEvictionWins`, `testDownloadDuringARecallGetsTheRightBytes` | |
+| Concurrency: GC while a copy-on-write creates a reference | covered | `ConcurrencyTest::testCopyMadeWhileGarbageCollectionTrashesTheObjectWins` | |
 | Several users in the model test, with shares between them | missing | | P2 |
 | Files larger than 4 GiB: sparse placeholder, range reads, S3 multipart, SFTP | missing | largest tested file is 70 MiB | P2 |
 | Many files: pagination, sweep duration and memory | missing | | P2 |

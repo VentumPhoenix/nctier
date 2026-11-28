@@ -13,6 +13,7 @@ use OCA\Files_Trashbin\Trash\ITrashManager;
 use OCA\Files_Versions\Versions\IVersionManager;
 use OCA\NcTier\BackgroundJob\RecallJob;
 use OCA\NcTier\Db\RecallQueue;
+use OCA\NcTier\Service\FaultInjector;
 use OCA\NcTier\Store\StoreConfig;
 use OCP\Constants;
 use OCP\IUserManager;
@@ -103,6 +104,51 @@ final class WebDavTest extends IntegrationTestCase {
 
 		self::assertTrue($content === $this->dav('GET', $uid, 'Archive/a.jpg')['body'], 'With the app enabled again, the file opens normally');
 		self::assertSame($before, $this->snapshot($uid, $paths));
+	}
+
+	/**
+	 * A sync client uploads a new version while the file is being evicted, in
+	 * another process. In production Nextcloud's lock makes the upload wait;
+	 * here the test process keeps its locks to itself (PHPUNIT_RUN), so only
+	 * the eviction's own re-checks stand in the way. The upload must win.
+	 */
+	public function testUploadDuringAnEvictionWins(): void {
+		$uid = $this->createUser();
+		$this->props($uid, '');
+		$file = $this->writeFile($uid, 'a.jpg', self::randomContent(300_000));
+		$this->age($file);
+		$this->uploadOnly();
+		$new = self::randomContent(250_000);
+
+		FaultInjector::onNext('evict.temp_created', function () use ($uid, $new): void {
+			self::assertSame(204, $this->dav('PUT', $uid, 'a.jpg', $new)['status']);
+		});
+		$this->evictOnly();
+
+		$this->assertNotPlaceholder($this->file($uid, 'a.jpg'));
+		self::assertTrue($new === $this->dav('GET', $uid, 'a.jpg')['body'], 'The uploaded content must win');
+		$this->assertNoTempFiles(dirname($this->physicalPath($file)));
+	}
+
+	/**
+	 * A client downloads the file while it is being brought back.
+	 */
+	public function testDownloadDuringARecallGetsTheRightBytes(): void {
+		$uid = $this->createUser();
+		$content = self::randomContent(500_000);
+		$file = $this->writeFile($uid, 'a.jpg', $content);
+		$this->age($file);
+		$this->tier();
+		$downloaded = null;
+
+		FaultInjector::onNext('recall.downloaded', function () use ($uid, &$downloaded): void {
+			$downloaded = $this->dav('GET', $uid, 'a.jpg')['body'];
+		});
+		self::assertTrue(Server::get(\OCA\NcTier\Service\RecallService::class)->recallFile($file->getId(), false)->isDone());
+
+		self::assertTrue($content === $downloaded, 'The download during the recall must be exact');
+		self::assertTrue($content === $this->dav('GET', $uid, 'a.jpg')['body']);
+		$this->assertNotPlaceholder($this->file($uid, 'a.jpg'));
 	}
 
 	public function testReadingQueuesNoRecallWhenRecallOnAccessIsOff(): void {
