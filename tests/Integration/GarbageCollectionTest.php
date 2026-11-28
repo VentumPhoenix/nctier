@@ -274,27 +274,6 @@ final class GarbageCollectionTest extends IntegrationTestCase {
 		}
 	}
 
-	private function coldFile(string $uid, string $path, ?string $content = null): Placeholder {
-		$file = $this->writeFile($uid, $path, $content ?? self::randomContent(150_000));
-		$this->age($file);
-		$this->tier();
-		return $this->assertPlaceholder($this->file($uid, $path));
-	}
-
-	/**
-	 * Delete a file and remove exactly that item from the trash bin.
-	 */
-	private function deletePermanently(string $uid, string $path): void {
-		$this->loginAsUser($uid);
-		$this->file($uid, $path)->delete();
-		$user = Server::get(\OCP\IUserManager::class)->get($uid);
-		$trash = Server::get(\OCA\Files_Trashbin\Trash\ITrashManager::class);
-		$items = array_values(array_filter($trash->listTrashRoot($user), static fn ($item): bool => $item->getName() === basename($path)));
-		self::assertCount(1, $items, 'Expected exactly one trash item for ' . $path);
-		$trash->removeItem($items[0]);
-		self::assertFalse($this->userFolder($uid)->nodeExists($path));
-	}
-
 	private function object(Placeholder $placeholder): \OCA\NcTier\Db\ObjectRow {
 		$row = Server::get(ObjectRepository::class)->findByKey($placeholder->storeId, $placeholder->objectKey);
 		self::assertNotNull($row);

@@ -53,6 +53,8 @@ abstract class IntegrationTestCase extends TestCase {
 		'cache_budget_mib' => '20480',
 		'cache_ttl_days' => '30',
 		'fault_points' => '',
+		'read_only_store' => 'no',
+		'never_delete' => 'no',
 	];
 
 	protected Settings $settings;
@@ -267,6 +269,27 @@ abstract class IntegrationTestCase extends TestCase {
 		$evictions = $runner->runEvictions(new RunOptions(false, true));
 		self::assertNull($evictions->notRun, 'Evictions did not run: ' . $evictions->notRun);
 		self::assertSame([], $evictions->errors, 'Eviction errors');
+	}
+
+	protected function coldFile(string $uid, string $path, ?string $content = null): Placeholder {
+		$file = $this->writeFile($uid, $path, $content ?? self::randomContent(150_000));
+		$this->age($file);
+		$this->tier();
+		return $this->assertPlaceholder($this->file($uid, $path));
+	}
+
+	/**
+	 * Delete a file and remove exactly that item from the trash bin.
+	 */
+	protected function deletePermanently(string $uid, string $path): void {
+		$this->loginAsUser($uid);
+		$this->file($uid, $path)->delete();
+		$user = Server::get(\OCP\IUserManager::class)->get($uid);
+		$trash = Server::get(\OCA\Files_Trashbin\Trash\ITrashManager::class);
+		$items = array_values(array_filter($trash->listTrashRoot($user), static fn ($item): bool => $item->getName() === basename($path)));
+		self::assertCount(1, $items, 'Expected exactly one trash item for ' . $path);
+		$trash->removeItem($items[0]);
+		self::assertFalse($this->userFolder($uid)->nodeExists($path));
 	}
 
 	/**
