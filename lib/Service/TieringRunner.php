@@ -252,18 +252,8 @@ class TieringRunner {
 	}
 
 	private function inWindow(): bool {
-		$start = $this->settings->windowStart();
-		$end = $this->settings->windowEnd();
-		if ($start === '' || $end === '' || $start === $end) {
-			return true;
-		}
-		$timezone = $this->config->getSystemValueString('default_timezone', 'UTC');
-		try {
-			$now = (new \DateTimeImmutable('@' . $this->time->getTime()))->setTimezone(new \DateTimeZone($timezone))->format('H:i');
-		} catch (\Exception) {
-			$now = gmdate('H:i', $this->time->getTime());
-		}
-		return $start < $end ? ($now >= $start && $now < $end) : ($now >= $start || $now < $end);
+		return TimeWindow::contains($this->time->getTime(), $this->config->getSystemValueString('default_timezone', 'UTC'),
+			$this->settings->windowStart(), $this->settings->windowEnd());
 	}
 
 	/**
