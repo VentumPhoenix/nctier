@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 195 scenarios below, 141 are covered, 13 partial and 41 missing;
+Of the 195 scenarios below, 150 are covered, 11 partial and 34 missing;
 none of the open ones is P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
@@ -281,18 +281,18 @@ Fix them along with the tests.
 
 | Scenario | Status | Test or gap | Prio |
 |---|---|---|---|
-| `nctier:status`, also `--output=json` | missing | | P2 |
-| `nctier:store:configure` | missing | | P2 |
-| `nctier:store:test` | partial | run as a subprocess in `WebDavTest`, output not checked | P2 |
+| `nctier:status`, also `--output=json`, with the problems that need attention | covered | `CommandsTest::testStatusShowsStoreFilesAndProblems` | |
+| `nctier:store:configure`: secrets never printed, `--keep`, unknown types refused | covered | `CommandsTest::testStoreConfigureSavesWithoutShowingSecretsAndKeepsWhatIsNotGiven` | |
+| `nctier:store:test` | covered | `CommandsTest::testStoreTestMakesARoundTrip` | |
 | `nctier:store:init`, `--adopt` after a lost configuration; never another instance's store | covered | `StoreOwnershipTest::testStoreIsAdoptedAfterTheConfigurationWasLost`, `testAdoptNeverTakesOverTheStoreOfAnotherInstance`, `testNasAtANewAddressIsTakenBackByItsMarker` | |
-| `nctier:tier` with `--dry-run`, `--force`, `--user`, `--max-files`, `--max-bytes` | missing | | P2 |
-| `nctier:evict` | missing | | P3 |
-| `nctier:recall <path>`, `--file-id` | missing | | P2 |
+| `nctier:tier` with `--dry-run`, `--force`, `--user`, `--max-files`, `--uploads-only`; not run when switched off | covered | `CommandsTest::testTierCommandOptions` (`--max-bytes` at run level in `PolicyTest`) | |
+| `nctier:evict` | covered | `CommandsTest::testTierCommandOptions` | |
+| `nctier:recall <path>`, `--file-id`, unknown paths refused | covered | `CommandsTest::testRecallByPathAndByFileId` | |
 | `nctier:recall --all`, refused without enough free space (minimum free space included), changing nothing | covered | `RemovalTest::testRecallAllRefusesWhenTheDiskCannotHoldEverything` | |
-| `nctier:inspect` | missing | | P3 |
+| `nctier:inspect` | covered | `CommandsTest::testInspectShowsWhatAFileIs` | |
 | `nctier:sweep --gc`, `--confirm-instance` | covered | `StoreOwnershipTest::testConfirmInstanceEndsAFalseCloneAlarm`, `testReadOnlyStoreIsNeverWrittenTo` | |
-| `nctier:sweep --gc --dry-run` reports and changes nothing | missing | | P2 |
-| `nctier:audit`, `--forget-lost` | partial | the service is tested, the command and its output are not | P2 |
+| `nctier:sweep --gc --dry-run` reports and changes nothing | covered | `CommandsTest::testSweepDryRunReportsWithoutDeleting` | |
+| `nctier:audit`, `--forget-lost`: affected files and the way out are printed, exit codes | covered | `CommandsTest::testAuditNamesTheAffectedFilesAndTheWayOut` | |
 
 ### Disaster recovery and removing the app
 
