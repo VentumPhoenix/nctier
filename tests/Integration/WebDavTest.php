@@ -1,0 +1,285 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 VentumPhoenix
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\NcTier\Tests\Integration;
+
+use OCA\Files_Trashbin\Trash\ITrashManager;
+use OCA\Files_Versions\Versions\IVersionManager;
+use OCA\NcTier\BackgroundJob\RecallJob;
+use OCA\NcTier\Db\RecallQueue;
+use OCA\NcTier\Store\StoreConfig;
+use OCP\Constants;
+use OCP\IUserManager;
+use OCP\Server;
+use OCP\Share\IManager as IShareManager;
+use OCP\Share\IShare;
+
+/**
+ * What sync clients, browsers and share recipients see over HTTP, through
+ * the full Nextcloud stack: WebDAV, public links, the web server process
+ * (design §6, §10.1 and §13; principles P5 and P6).
+ *
+ * The test talks to the Apache server inside the development container, so
+ * reads happen in a web request, not on the command line.
+ */
+final class WebDavTest extends IntegrationTestCase {
+	private const BASE = 'http://localhost';
+	private const PROPFIND = '<?xml version="1.0"?>'
+		. '<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop>'
+		. '<d:getetag/><d:getcontentlength/><d:getlastmodified/><oc:fileid/><oc:size/>'
+		. '</d:prop></d:propfind>';
+
+	public function testSyncClientsSeeNoChangeThroughTheWholeLifecycle(): void {
+		$uid = $this->createUser();
+		$content = self::randomContent(900_000);
+		self::assertSame(201, $this->dav('MKCOL', $uid, 'Holiday')['status']);
+		self::assertSame(201, $this->dav('PUT', $uid, 'Holiday/beach.jpg', $content)['status']);
+		$this->age($this->file($uid, 'Holiday/beach.jpg'));
+		$before = $this->snapshot($uid, ['', 'Holiday', 'Holiday/beach.jpg']);
+
+		$this->tier();
+		$this->assertPlaceholder($this->file($uid, 'Holiday/beach.jpg'));
+		self::assertSame($before, $this->snapshot($uid, ['', 'Holiday', 'Holiday/beach.jpg']), 'Tiering must not change what clients see');
+
+		$response = $this->dav('GET', $uid, 'Holiday/beach.jpg');
+		self::assertSame(200, $response['status']);
+		self::assertSame((string)strlen($content), $response['headers']['content-length'] ?? null);
+		self::assertTrue($content === $response['body'], 'A cold file must download byte for byte');
+
+		// Opening it in a web request queues a recall; the background job brings it back.
+		$fileId = $this->file($uid, 'Holiday/beach.jpg')->getId();
+		self::assertContains($fileId, Server::get(RecallQueue::class)->due(time() + 60, 1000));
+		$this->runJob(RecallJob::class);
+		$this->assertNotPlaceholder($this->file($uid, 'Holiday/beach.jpg'));
+		self::assertSame($before, $this->snapshot($uid, ['', 'Holiday', 'Holiday/beach.jpg']), 'A recall must not change what clients see');
+
+		// Over the cache budget, the local copy goes again, without a new upload.
+		$this->settings->set('cache_budget_mib', '0');
+		$this->evictOnly();
+		$this->assertPlaceholder($this->file($uid, 'Holiday/beach.jpg'));
+		self::assertSame($before, $this->snapshot($uid, ['', 'Holiday', 'Holiday/beach.jpg']), 'An eviction must not change what clients see');
+		self::assertTrue($content === $this->dav('GET', $uid, 'Holiday/beach.jpg')['body']);
+	}
+
+	public function testRangeRequestsOnColdFile(): void {
+		$uid = $this->createUser();
+		$content = self::randomContent(1_500_000);
+		$file = $this->writeFile($uid, 'movie.mp4', $content);
+		$this->age($file);
+		$this->tier();
+		$this->assertPlaceholder($this->file($uid, 'movie.mp4'));
+		$size = strlen($content);
+
+		foreach ([[100_000, 100_999], [0, 9], [$size - 10, $size - 1], [700_000, 1_400_000]] as [$from, $to]) {
+			$response = $this->dav('GET', $uid, 'movie.mp4', null, ['Range' => 'bytes=' . $from . '-' . $to]);
+			self::assertSame(206, $response['status'], 'Range ' . $from . '-' . $to);
+			self::assertSame(sprintf('bytes %d-%d/%d', $from, $to, $size), $response['headers']['content-range'] ?? null);
+			self::assertTrue(substr($content, $from, $to - $from + 1) === $response['body'], 'Range ' . $from . '-' . $to . ' must return the right bytes');
+		}
+		$response = $this->dav('GET', $uid, 'movie.mp4', null, ['Range' => 'bytes=-5000']);
+		self::assertSame(206, $response['status']);
+		self::assertTrue(substr($content, -5000) === $response['body']);
+	}
+
+	public function testNasOfflineOverHttp(): void {
+		$uid = $this->createUser();
+		$this->loginAsUser($uid);
+		$a = $this->writeFile($uid, 'a.jpg', $contentA = self::randomContent(300_000));
+		$b = $this->writeFile($uid, 'b.jpg', $contentB = self::randomContent(300_000));
+		$this->age($a);
+		$this->age($b);
+		$this->tier();
+		$this->logout();
+		$before = $this->snapshot($uid, ['a.jpg']);
+		$config = $this->stores->config();
+
+		$this->stores->saveConfig(new StoreConfig('local', ['path' => '/srv/nas/not-mounted-' . bin2hex(random_bytes(3))]));
+		$this->stores->markUp();
+		try {
+			$response = $this->dav('GET', $uid, 'a.jpg');
+			self::assertSame(503, $response['status'], 'A cold file must fail with a retryable error while the NAS is offline');
+			self::assertFalse(str_contains($response['body'], 'NCTIER-PLACEHOLDER'), 'Placeholder bytes must never be served');
+			self::assertSame($before, $this->snapshot($uid, ['a.jpg']), 'Listing must keep working unchanged');
+
+			self::assertSame(201, $this->dav('PUT', $uid, 'new.jpg', 'uploaded while offline')['status']);
+			self::assertSame('uploaded while offline', $this->dav('GET', $uid, 'new.jpg')['body']);
+			self::assertSame(204, $this->dav('PUT', $uid, 'a.jpg', 'edited while offline')['status']);
+			self::assertSame('edited while offline', $this->dav('GET', $uid, 'a.jpg')['body']);
+			self::assertSame(204, $this->dav('DELETE', $uid, 'b.jpg')['status']);
+		} finally {
+			$this->stores->saveConfig($config);
+			$this->nasIsBack();
+		}
+
+		// Nothing was lost: the old content of a.jpg is a version, b.jpg is in the trash bin.
+		$user = Server::get(IUserManager::class)->get($uid);
+		$this->loginAsUser($uid);
+		$versions = Server::get(IVersionManager::class);
+		$current = $this->file($uid, 'a.jpg');
+		$old = array_filter($versions->getVersionsForFile($user, $current), static function ($version) use ($versions, $current, $contentA): bool {
+			// Nextcloud lists the current content as a version, too.
+			if ((int)$version->getRevisionId() === $current->getMTime()) {
+				return false;
+			}
+			$handle = $versions->read($version);
+			return is_resource($handle) && stream_get_contents($handle) === $contentA;
+		});
+		self::assertCount(1, $old, 'The content edited away while offline must be kept as a version');
+
+		$trash = Server::get(ITrashManager::class);
+		$items = array_values(array_filter($trash->listTrashRoot($user), static fn ($item): bool => $item->getName() === 'b.jpg'));
+		self::assertCount(1, $items);
+		$trash->restoreItem($items[0]);
+		$this->logout();
+		self::assertTrue($contentB === $this->dav('GET', $uid, 'b.jpg')['body']);
+	}
+
+	public function testSharesAndPublicLinksServeColdFiles(): void {
+		$owner = $this->createUser();
+		$recipient = $this->createUser();
+		$content = self::randomContent(400_000);
+		$file = $this->writeFile($owner, 'shared.jpg', $content);
+		$this->age($file);
+		$this->tier();
+		$this->assertPlaceholder($this->file($owner, 'shared.jpg'));
+
+		$this->loginAsUser($owner);
+		$shares = Server::get(IShareManager::class);
+		$userShare = $shares->newShare();
+		$userShare->setNode($this->file($owner, 'shared.jpg'))
+			->setShareType(IShare::TYPE_USER)
+			->setSharedWith($recipient)
+			->setSharedBy($owner)
+			->setPermissions(Constants::PERMISSION_READ);
+		$shares->createShare($userShare);
+		$link = $shares->newShare();
+		$link->setNode($this->file($owner, 'shared.jpg'))
+			->setShareType(IShare::TYPE_LINK)
+			->setSharedBy($owner)
+			->setPermissions(Constants::PERMISSION_READ);
+		$token = $shares->createShare($link)->getToken();
+		$this->logout();
+
+		$response = $this->dav('GET', $recipient, 'shared.jpg');
+		self::assertSame(200, $response['status']);
+		self::assertTrue($content === $response['body'], 'A share recipient must get the exact content');
+
+		$response = $this->request('GET', self::BASE . '/s/' . $token . '/download', null);
+		self::assertSame(200, $response['status']);
+		self::assertTrue($content === $response['body'], 'A public link must deliver the exact content');
+		$this->assertPlaceholder($this->file($owner, 'shared.jpg'));
+	}
+
+	/**
+	 * The NAS is reachable again. The web server's circuit breaker lives in
+	 * the distributed cache, which this process does not share (with
+	 * PHPUNIT_RUN, Nextcloud gives the test process its own in-memory
+	 * caches), so clear it the way an administrator would: with a successful
+	 * occ nctier:store:test.
+	 */
+	private function nasIsBack(): void {
+		$this->stores->markUp();
+		exec('php ' . escapeshellarg(\OC::$SERVERROOT . '/occ') . ' nctier:store:test 2>&1', $output, $code);
+		self::assertSame(0, $code, implode("\n", $output));
+	}
+
+	/**
+	 * @param list<string> $paths
+	 * @return array<string, array<string, string>>
+	 */
+	private function snapshot(string $uid, array $paths): array {
+		$snapshot = [];
+		foreach ($paths as $path) {
+			$snapshot[$path] = $this->props($uid, $path);
+		}
+		return $snapshot;
+	}
+
+	/**
+	 * What a sync client sees of a file or folder.
+	 *
+	 * @return array<string, string>
+	 */
+	private function props(string $uid, string $path): array {
+		$response = $this->dav('PROPFIND', $uid, $path, self::PROPFIND, ['Depth' => '0', 'Content-Type' => 'application/xml']);
+		self::assertSame(207, $response['status'], $response['body']);
+		$document = new \DOMDocument();
+		self::assertTrue($document->loadXML($response['body']));
+		$xpath = new \DOMXPath($document);
+		$xpath->registerNamespace('d', 'DAV:');
+		$xpath->registerNamespace('oc', 'http://owncloud.org/ns');
+		$props = [];
+		foreach (['d:getetag', 'd:getcontentlength', 'd:getlastmodified', 'oc:fileid', 'oc:size'] as $name) {
+			$props[$name] = (string)$xpath->evaluate('string(//d:propstat[contains(d:status, " 200 ")]/d:prop/' . $name . ')');
+		}
+		self::assertNotSame('', $props['d:getetag']);
+		return $props;
+	}
+
+	/**
+	 * @param array<string, string> $headers
+	 * @return array{status: int, headers: array<string, string>, body: string}
+	 */
+	private function dav(string $method, string $uid, string $path, ?string $body = null, array $headers = []): array {
+		$encoded = implode('/', array_map('rawurlencode', explode('/', $path)));
+		return $this->request($method, self::BASE . '/remote.php/dav/files/' . rawurlencode($uid) . '/' . $encoded, $uid, $body, $headers);
+	}
+
+	/**
+	 * @param array<string, string> $headers
+	 * @return array{status: int, headers: array<string, string>, body: string}
+	 */
+	private function request(string $method, string $url, ?string $uid, ?string $body = null, array $headers = []): array {
+		$curl = curl_init($url);
+		$received = [];
+		$lines = ['Expect:'];
+		if ($body !== null && !isset($headers['Content-Type'])) {
+			$headers['Content-Type'] = 'application/octet-stream';
+		}
+		foreach ($headers as $name => $value) {
+			$lines[] = $name . ': ' . $value;
+		}
+		curl_setopt_array($curl, [
+			CURLOPT_CUSTOMREQUEST => $method,
+			CURLOPT_RETURNTRANSFER => true,
+			CURLOPT_FOLLOWLOCATION => true,
+			CURLOPT_TIMEOUT => 120,
+			CURLOPT_HTTPHEADER => $lines,
+			CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$received): int {
+				$parts = explode(':', $line, 2);
+				if (count($parts) === 2) {
+					$received[strtolower(trim($parts[0]))] = trim($parts[1]);
+				}
+				return strlen($line);
+			},
+		]);
+		if ($uid !== null) {
+			curl_setopt($curl, CURLOPT_USERPWD, $uid . ':' . $this->password($uid));
+		}
+		if ($body !== null) {
+			curl_setopt($curl, CURLOPT_POSTFIELDS, $body);
+		}
+		$response = curl_exec($curl);
+		if (!is_string($response)) {
+			self::fail($method . ' ' . $url . ' failed: ' . curl_error($curl));
+		}
+		$status = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+		curl_close($curl);
+		return ['status' => $status, 'headers' => $received, 'body' => $response];
+	}
+
+	/**
+	 * @param class-string<\OCP\BackgroundJob\IJob> $class
+	 */
+	private function runJob(string $class): void {
+		$job = Server::get($class);
+		$method = new \ReflectionMethod($job, 'run');
+		$method->invoke($job, null);
+	}
+}

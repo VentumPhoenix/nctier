@@ -43,6 +43,9 @@ abstract class IntegrationTestCase extends TestCase {
 		'previews_before_tiering' => 'no',
 		'use_fs_atime' => 'no',
 		'min_free_mib' => '0',
+		'recall_on_access' => 'yes',
+		'cache_budget_mib' => '20480',
+		'cache_ttl_days' => '30',
 		'fault_points' => '',
 	];
 
@@ -51,6 +54,8 @@ abstract class IntegrationTestCase extends TestCase {
 	protected string $storeDir;
 	/** @var list<string> */
 	private array $users = [];
+	/** @var array<string, string> */
+	private array $passwords = [];
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -72,6 +77,7 @@ abstract class IntegrationTestCase extends TestCase {
 			Server::get(IUserManager::class)->get($uid)?->delete();
 		}
 		$this->users = [];
+		$this->passwords = [];
 		self::removeTree($this->storeDir);
 		parent::tearDown();
 	}
@@ -87,9 +93,15 @@ abstract class IntegrationTestCase extends TestCase {
 
 	protected function createUser(): string {
 		$uid = 'nct' . bin2hex(random_bytes(4));
-		Server::get(IUserManager::class)->createUser($uid, 'Pw-' . bin2hex(random_bytes(12)) . '-x9!');
+		$password = 'Pw-' . bin2hex(random_bytes(12)) . '-x9!';
+		Server::get(IUserManager::class)->createUser($uid, $password);
 		$this->users[] = $uid;
+		$this->passwords[$uid] = $password;
 		return $uid;
+	}
+
+	protected function password(string $uid): string {
+		return $this->passwords[$uid];
 	}
 
 	protected function userFolder(string $uid): Folder {
@@ -164,13 +176,15 @@ abstract class IntegrationTestCase extends TestCase {
 	}
 
 	/**
-	 * Make a file look old: mtime, atime and upload time.
+	 * Make a file look old: mtime, atime, upload time and last recorded
+	 * access (an upload over WebDAV counts as an access).
 	 */
 	protected function age(File $file, int $days = 10): void {
 		$time = time() - $days * 86400;
 		$file->touch($time);
 		$physical = $this->physicalPath($file);
 		touch($physical, $time, $time);
+		Server::get(\OCA\NcTier\Db\AccessRepository::class)->record($file->getId(), $time);
 		$db = Server::get(IDBConnection::class);
 		$qb = $db->getQueryBuilder();
 		$qb->update('filecache_extended')
