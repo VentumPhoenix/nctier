@@ -100,8 +100,8 @@ abstract class IntegrationTestCase extends TestCase {
 		Server::get(StoreIdentity::class)->initialize($this->stores->store());
 	}
 
-	protected function createUser(): string {
-		$uid = 'nct' . bin2hex(random_bytes(4));
+	protected function createUser(string $prefix = 'nct'): string {
+		$uid = $prefix . bin2hex(random_bytes(4));
 		$password = 'Pw-' . bin2hex(random_bytes(12)) . '-x9!';
 		Server::get(IUserManager::class)->createUser($uid, $password);
 		$this->users[] = $uid;
@@ -185,6 +185,16 @@ abstract class IntegrationTestCase extends TestCase {
 		$report = Server::get(TieringRunner::class)->runEvictions(new RunOptions(false, true));
 		self::assertNull($report->notRun, 'Evictions did not run: ' . $report->notRun);
 		return $report;
+	}
+
+	/**
+	 * Run occ in its own process, like an administrator would.
+	 */
+	protected function occ(string ...$arguments): string {
+		$command = 'php ' . escapeshellarg(\OC::$SERVERROOT . '/occ') . ' ' . implode(' ', array_map('escapeshellarg', $arguments)) . ' 2>&1';
+		exec($command, $output, $code);
+		self::assertSame(0, $code, implode("\n", $output));
+		return implode("\n", $output);
 	}
 
 	protected function injectFault(string $points): void {

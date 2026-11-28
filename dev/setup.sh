@@ -43,6 +43,8 @@ docker compose cp nctier-dev.config.php nextcloud:/var/www/html/config/nctier-de
 docker compose exec -T nextcloud chown www-data:www-data /var/www/html/config/nctier-dev.config.php
 
 occ app:enable nctier
+# Local external storages are wrapped and swept too; the tests mount some.
+occ app:enable files_external
 # Circles fails on full file-system setups for users created by the tests.
 occ app:disable circles || true
 occ background:cron

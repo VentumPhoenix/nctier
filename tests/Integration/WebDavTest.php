@@ -240,16 +240,6 @@ final class WebDavTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * Run occ in its own process, like an administrator would.
-	 */
-	private function occ(string ...$arguments): string {
-		$command = 'php ' . escapeshellarg(\OC::$SERVERROOT . '/occ') . ' ' . implode(' ', array_map('escapeshellarg', $arguments)) . ' 2>&1';
-		exec($command, $output, $code);
-		self::assertSame(0, $code, implode("\n", $output));
-		return implode("\n", $output);
-	}
-
-	/**
 	 * @param list<string> $paths
 	 * @return array<string, array<string, string>>
 	 */
