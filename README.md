@@ -73,25 +73,63 @@ independent safety net, and the cold files live only there.
 ## Trying it
 
 nctier is not in the App Store yet. To try it from source in the development
-environment (Docker):
+environment (Docker), run `dev/setup.sh` and open
+http://localhost:8080 (admin / admin). Everything is set up under
+**Administration settings → Cold storage**:
+
+1. Enter the NAS connection (SFTP, S3 or a local directory), detect and
+   confirm the SFTP host key, then *Test connection* and *Initialize store*.
+2. Choose what to move (file types, minimum age and size, exclusions, time
+   window, bandwidth) and start with the mode **Dry run**. *Show what would
+   be moved* lists the candidates without changing anything.
+3. Switch to **Active**. Background jobs (system cron) do the rest.
+
+The same is available on the command line:
 
 ```bash
-dev/setup.sh                       # Nextcloud 31 on http://localhost:8080
 dev/occ nctier:store:configure --type=sftp --host=… --user=… --password=… --root=nctier
 dev/occ nctier:store:test          # shows the host key fingerprint to confirm
 dev/occ nctier:store:configure --keep --host-key='SHA256:…'
 dev/occ nctier:store:init
 dev/occ config:app:set nctier mode --value=dry-run
 dev/occ nctier:tier --dry-run      # what would be tiered
+dev/occ nctier:status
 ```
+
+## When something goes wrong
+
+Administrators get a Nextcloud notification for every problem nctier detects,
+and the admin page lists them.
+
+- **NAS offline**: cold files fail with HTTP 503 until it is back; nothing
+  else is affected. Tiering, recalls and cleanup pause.
+- **Data missing on the NAS**: `occ nctier:audit` lists the affected files.
+  Tiering and cleanup pause until the data is restored (for example from a
+  ZFS snapshot) or the loss is accepted: delete the affected files in
+  Nextcloud (also from the trash bin), run `occ nctier:sweep`, then
+  `occ nctier:audit --forget-lost`.
+- **Database lost or restored from an old backup**: `occ nctier:sweep`
+  rebuilds nctier's tables from the placeholders.
+- **Server lost**: the NAS keeps a daily manifest of all cold files.
+  [`tools/nctier-restore.py`](tools/nctier-restore.py) rebuilds a folder
+  tree from it, directly on the NAS, without Nextcloud (SFTP and local
+  stores; Python 3 standard library only).
+- **Removing nctier**: `occ nctier:recall --all` first. Update nctier before
+  updating Nextcloud: while the app is disabled, cold files cannot be opened.
 
 ## Development
 
 ```bash
 dev/setup.sh                 # start Nextcloud 31, database, Redis and test NAS servers
 dev/test-unit.sh             # unit tests (no Nextcloud needed)
-dev/test-integration.sh      # integration tests inside Nextcloud
+dev/test-integration.sh      # integration, WebDAV and model-based tests inside Nextcloud
+python3 tools/test_nctier_restore.py   # disaster-recovery tool
 ```
+
+The model-based test runs a random sequence of user actions, tiering steps,
+crashes and NAS outages and checks the data-safety invariants after every
+step. A failure prints its seed; replay it with
+`NCTIER_MODEL_SEED=<seed> dev/test-integration.sh --filter ModelBasedTest`.
 
 ## License
 
