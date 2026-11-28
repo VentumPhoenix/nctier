@@ -12,6 +12,7 @@ namespace OCA\NcTier\Command;
 use OCA\NcTier\Db\FileIndex;
 use OCA\NcTier\Db\ObjectRepository;
 use OCA\NcTier\Db\RecallQueue;
+use OCA\NcTier\Service\HealthService;
 use OCA\NcTier\Service\Settings;
 use OCA\NcTier\Service\StoreIdentity;
 use OCA\NcTier\Service\StoreProvider;
@@ -28,6 +29,7 @@ class Status extends Command {
 		private readonly FileIndex $index,
 		private readonly ObjectRepository $objects,
 		private readonly RecallQueue $queue,
+		private readonly HealthService $health,
 	) {
 		parent::__construct();
 	}
@@ -49,6 +51,8 @@ class Status extends Command {
 			'files' => $this->index->statistics(),
 			'objects' => $this->objects->statistics(),
 			'recallQueue' => $this->queue->count(),
+			// The store is probed below; the health check need not do it again.
+			'problems' => $this->health->problems(false),
 		];
 		if ($this->stores->isConfigured()) {
 			try {
@@ -89,6 +93,12 @@ class Status extends Command {
 			}
 		}
 		$output->writeln('Recall queue:  ' . $status['recallQueue']);
+		if ($status['problems'] !== []) {
+			$output->writeln('Needs attention:');
+			foreach ($status['problems'] as $problem) {
+				$output->writeln('  <comment>' . $problem . '</comment>');
+			}
+		}
 		return 0;
 	}
 }
