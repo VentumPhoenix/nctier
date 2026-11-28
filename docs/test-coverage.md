@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 196 scenarios below, 185 are covered, 1 partial and 10 missing;
+Of the 196 scenarios below, 186 are covered, 1 partial and 9 missing;
 none of the open ones is P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
@@ -370,7 +370,7 @@ Each row of the design's failure table, and where it is covered above.
 | Concurrency: a client uploads over WebDAV while the file is evicted, or downloads it while it is recalled (another process) | covered | `WebDavTest::testUploadDuringAnEvictionWins`, `testDownloadDuringARecallGetsTheRightBytes` | |
 | Concurrency: GC while a copy-on-write creates a reference | covered | `ConcurrencyTest::testCopyMadeWhileGarbageCollectionTrashesTheObjectWins` | |
 | Several users in the model test, with shares between them | missing | | P2 |
-| Files larger than 4 GiB: sparse placeholder, range reads, S3 multipart, SFTP | missing | largest tested file is 70 MiB | P2 |
+| Files larger than 4 GiB: placeholder format, sparse placeholder, range reads and seeking past 32 bits | covered | `LargeFileTest` (no data moved); a full transfer is in "Manual checks" | |
 | Many files: pagination, sweep duration and memory | missing | | P2 |
 | Special file names: Unicode, spaces, quotes, very long names, through tier, copy, read, recall and sweep | covered | `LifecycleTest::testUnusualFileNamesGoThroughTheWholeLifecycle` | |
 | PostgreSQL and SQLite as database | missing | integration tests use MariaDB only | P2 |
@@ -391,4 +391,6 @@ with a ZFS snapshot of the NAS dataset and an independent backup:
 - a real photo library with Photos, Memories or Recognize installed
 - desktop and mobile clients on a folder with cold files
 - throughput over the real network, with and without bandwidth limits
+- one video larger than 4 GiB through tiering, playback with seeking, and a
+  recall
 - `occ nctier:recall --all` and disabling the app, on a test instance
