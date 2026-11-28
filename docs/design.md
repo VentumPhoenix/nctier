@@ -191,6 +191,14 @@ refuses to adopt a non-empty directory without a marker, so it never writes
 into somebody's existing photo share by mistake. Every placeholder records the
 `storeId`, so a placeholder can never be served from the wrong store.
 
+Pointing the configuration at a new, empty location while objects of the
+configured store exist is refused as well. A new store id would leave every
+existing placeholder pointing at a store nctier no longer uses: the data
+would still exist, but Nextcloud could not open it. If the NAS merely moved
+(new address), the configuration must point at the existing store location,
+whose marker then matches. In 0.1, switching to a different store requires
+bringing all files back first.
+
 ### 5.3 Verification
 
 | Store | During upload | After upload |

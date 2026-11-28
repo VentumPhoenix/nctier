@@ -10,6 +10,8 @@ declare(strict_types=1);
 namespace OCA\NcTier\Service;
 
 use OCA\NcTier\AppInfo\Application;
+use OCA\NcTier\Db\ObjectRepository;
+use OCA\NcTier\Db\ObjectState;
 use OCA\NcTier\Store\ObjectPaths;
 use OCA\NcTier\Store\RemoteStore;
 use OCA\NcTier\Store\StoreException;
@@ -25,6 +27,7 @@ class StoreIdentity {
 		private readonly Settings $settings,
 		private readonly IConfig $config,
 		private readonly IAppManager $appManager,
+		private readonly ObjectRepository $objects,
 	) {
 	}
 
@@ -53,6 +56,23 @@ class StoreIdentity {
 				$marker['instanceId'] === $this->instanceId() ? 'this Nextcloud instance under a different configuration' : 'another Nextcloud instance',
 				$marker['storeId'],
 			));
+		}
+
+		if ($configured !== null) {
+			// Placeholders name their store. A new store id would make every
+			// existing cold file unreadable, even though its data still exists.
+			$inUse = 0;
+			foreach ([ObjectState::PRESENT, ObjectState::MISSING, ObjectState::TRASHING, ObjectState::TRASHED, ObjectState::UPLOADING] as $state) {
+				$inUse += $this->objects->countInState($configured, $state);
+			}
+			if ($inUse > 0) {
+				throw new StoreException(sprintf(
+					'This location has no nctier marker, but %d objects belong to the configured store %s. '
+					. 'If the NAS moved, point the configuration at the existing store location. '
+					. 'To switch to a new store, first bring all files back (occ nctier:recall --all).',
+					$inUse, $configured,
+				));
+			}
 		}
 
 		$entries = $store->listRoot();
