@@ -40,6 +40,7 @@ class Version1000Date20261128000000 extends SimpleMigrationStep {
 			$table->addColumn('last_ref_at', Types::BIGINT, ['notnull' => true, 'default' => 0]);
 			$table->addColumn('last_seen_sweep', Types::BIGINT, ['notnull' => true, 'default' => 0]);
 			$table->addColumn('unreferenced_since', Types::BIGINT, ['notnull' => false]);
+			$table->addColumn('unreferenced_sweep', Types::BIGINT, ['notnull' => false]);
 			$table->addColumn('trash_day', Types::STRING, ['notnull' => false, 'length' => 10]);
 			$table->addColumn('trashed_at', Types::BIGINT, ['notnull' => false]);
 			$table->addColumn('needs_restore', Types::SMALLINT, ['notnull' => true, 'default' => 0]);

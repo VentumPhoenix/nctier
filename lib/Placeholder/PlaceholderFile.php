@@ -150,6 +150,19 @@ final class PlaceholderFile {
 		return dirname($targetPath) . '/.' . $base . '.nctier-' . bin2hex(random_bytes(6)) . '.part';
 	}
 
+	/**
+	 * Name for a file that preserves the content of a concurrent writer
+	 * (FileSwap). Deliberately does not match isTempName(): housekeeping must
+	 * never delete it, because it may be the only copy of that content.
+	 */
+	public static function restorePathFor(string $targetPath): string {
+		$base = basename($targetPath);
+		if (strlen($base) > 170) {
+			$base = substr($base, 0, 170);
+		}
+		return dirname($targetPath) . '/.' . $base . '.nctier-restore-' . bin2hex(random_bytes(6)) . '.part';
+	}
+
 	public static function isTempName(string $name): bool {
 		return preg_match(self::TEMP_PATTERN, $name) === 1;
 	}

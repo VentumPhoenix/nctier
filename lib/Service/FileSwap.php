@@ -75,7 +75,7 @@ final class FileSwap {
 	 * @param resource $handle
 	 */
 	private static function restoreFromHandle($handle, string $target, int $mtime, int $mode): void {
-		$restore = PlaceholderFile::tempPathFor($target);
+		$restore = PlaceholderFile::restorePathFor($target);
 		$out = @fopen($restore, 'xb');
 		if ($out === false || fseek($handle, 0) !== 0) {
 			throw new \RuntimeException('CRITICAL: cannot restore concurrently modified file ' . $target);

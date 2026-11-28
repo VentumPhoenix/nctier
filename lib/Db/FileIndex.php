@@ -118,6 +118,24 @@ class FileIndex {
 		return $this->many($qb);
 	}
 
+	/**
+	 * COLD rows whose object the given sweep did not see: either stale rows
+	 * (file deleted or overwritten) or placeholders the sweep missed.
+	 *
+	 * @return list<FileRow>
+	 */
+	public function findColdWithUnseenObject(int $sweepId, int $afterFileId, int $limit): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('f.*')->from(self::TABLE, 'f')
+			->innerJoin('f', 'nctier_objects', 'o', $qb->expr()->eq('o.id', 'f.object_id'))
+			->where($qb->expr()->eq('f.state', $qb->createNamedParameter(FileState::COLD, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->lt('o.last_seen_sweep', $qb->createNamedParameter($sweepId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->gt('f.fileid', $qb->createNamedParameter($afterFileId, IQueryBuilder::PARAM_INT)))
+			->orderBy('f.fileid', 'ASC')
+			->setMaxResults($limit);
+		return $this->many($qb);
+	}
+
 	public function countReferencingRows(int $objectId): int {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select($qb->func()->count('fileid', 'n'))->from(self::TABLE)

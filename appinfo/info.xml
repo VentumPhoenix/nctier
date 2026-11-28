@@ -45,5 +45,7 @@ Nextcloud, its apps and all sync clients keep seeing every file exactly where it
 		<command>OCA\NcTier\Command\Evict</command>
 		<command>OCA\NcTier\Command\Recall</command>
 		<command>OCA\NcTier\Command\Inspect</command>
+		<command>OCA\NcTier\Command\Sweep</command>
+		<command>OCA\NcTier\Command\Audit</command>
 	</commands>
 </info>
