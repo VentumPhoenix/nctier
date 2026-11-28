@@ -21,6 +21,7 @@ use OCA\NcTier\Storage\TieringWrapper;
 use OCA\NcTier\Store\RemoteStore;
 use OCA\NcTier\Store\StoreUnavailableException;
 use OCA\NcTier\Store\VerificationFailedException;
+use OCA\NcTier\Stream\ContentMismatchException;
 use OCA\NcTier\Stream\HashingReader;
 use OCA\NcTier\Stream\ObjectReadStream;
 use OCA\NcTier\Stream\Throttle;
@@ -42,6 +43,7 @@ class RecallService {
 		private readonly RecallQueue $queue,
 		private readonly FileResolver $resolver,
 		private readonly EventLog $events,
+		private readonly DamagedObjects $damaged,
 		private readonly Settings $settings,
 		private readonly FaultInjector $faults,
 		private readonly ILockingProvider $lockingProvider,
@@ -108,7 +110,7 @@ class RecallService {
 		}
 		$store = $this->stores->storeFor($expected);
 
-		$temp = $this->download($store, $expected, $physical, $before['mode'], $before['mtime']);
+		$temp = $this->download($store, $expected, $path, $physical, $before['mode'], $before['mtime']);
 		$locked = false;
 		try {
 			$this->faults->point('recall.downloaded');
@@ -138,7 +140,7 @@ class RecallService {
 	/**
 	 * Download into a temporary file next to the placeholder and verify it on disk.
 	 */
-	private function download(RemoteStore $store, Placeholder $placeholder, string $physical, int $mode, int $mtime): string {
+	private function download(RemoteStore $store, Placeholder $placeholder, string $path, string $physical, int $mode, int $mtime): string {
 		$temp = PlaceholderFile::tempPathFor($physical);
 		$out = @fopen($temp, 'xb');
 		if ($out === false) {
@@ -174,6 +176,9 @@ class RecallService {
 			if ($error instanceof StoreUnavailableException) {
 				$this->stores->markDown($error->getMessage());
 				throw $error;
+			}
+			if ($error instanceof ContentMismatchException) {
+				$this->damaged->report($placeholder, $path, $error->getMessage());
 			}
 			if ($copied !== $placeholder->size) {
 				throw new VerificationFailedException('Download of ' . $placeholder->objectKey . ' failed or did not verify'

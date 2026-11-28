@@ -226,7 +226,8 @@ the remote store (S3 `Range` GET, chunked SFTP reads), so HTTP range requests
 and video seeking work. When a file is read sequentially from start to end, the
 stream hashes the data and holds back the final chunk until the SHA-256 matches
 the placeholder. A corrupted object therefore never reaches a client complete:
-the transfer aborts short of `Content-Length`.
+the transfer aborts short of `Content-Length`. Such an object is marked
+missing, as in §7.3.
 
 ### 5.6 Connection details
 
@@ -396,8 +397,10 @@ Triggered by a read (queued, background) or synchronously for `r+`/`a` opens and
 1. Check free space: N plus the configured minimum must be available. Check
    the cache budget.
 2. Download into a temp file in the same directory, hashing as it goes.
-   Verify SHA-256 and size against the header. On mismatch: alert, mark the
-   object suspect, abort.
+   Verify SHA-256 and size against the header. On a hash mismatch the
+   object is marked missing (§9.5), which alerts administrators and pauses
+   tiering and GC; the recall aborts. A download that ends early is a
+   failed recall, retried later: it can be a dropped connection.
 3. Give the temp file the placeholder's current mtime and permissions, then
    `fsync`.
 4. Take the exclusive lock. Re-read the placeholder: same object key, same

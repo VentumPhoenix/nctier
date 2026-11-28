@@ -16,6 +16,7 @@ use OCA\NcTier\Placeholder\Placeholder;
 use OCA\NcTier\Placeholder\PlaceholderFile;
 use OCA\NcTier\Storage\TieringWrapper;
 use OCA\NcTier\Store\StoreUnavailableException;
+use OCA\NcTier\Stream\ContentMismatchException;
 use OCA\NcTier\Stream\ObjectReadStream;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\ICache;
@@ -87,14 +88,19 @@ class TieringContext {
 
 		$logger = $this->logger;
 		$stores = $this->stores;
+		$container = $this->container;
 		$key = $placeholder->objectKey;
 		return ObjectReadStream::open(
 			$store->rangeReader($key),
 			$placeholder->size,
 			$placeholder->sha256,
-			static function (string $message, ?\Throwable $previous) use ($logger, $stores, $key, $path): void {
+			static function (string $message, ?\Throwable $previous) use ($logger, $stores, $container, $placeholder, $key, $path): void {
 				if ($previous instanceof StoreUnavailableException) {
 					$stores->markDown($previous->getMessage());
+				}
+				if ($previous instanceof ContentMismatchException) {
+					$container->get(DamagedObjects::class)->report($placeholder, $path, $message);
+					return;
 				}
 				$level = str_contains($message, 'SHA-256') ? 'critical' : 'error';
 				$logger->log($level, 'Reading cold object {key} for {path} failed: {message}', [

@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\NcTier\Tests\Unit\Stream;
 
+use OCA\NcTier\Stream\ContentMismatchException;
 use OCA\NcTier\Stream\ObjectReadStream;
 use OCA\NcTier\Stream\RangeReader;
 use PHPUnit\Framework\TestCase;
@@ -50,8 +51,10 @@ final class ObjectReadStreamTest extends TestCase {
 		$corrupt = $data;
 		$corrupt[150_000] = chr(ord($corrupt[150_000]) ^ 0xff);
 		$error = null;
-		$handle = ObjectReadStream::open(self::reader($corrupt), strlen($data), hash('sha256', $data), function (string $message) use (&$error): void {
+		$cause = null;
+		$handle = ObjectReadStream::open(self::reader($corrupt), strlen($data), hash('sha256', $data), function (string $message, ?\Throwable $previous) use (&$error, &$cause): void {
 			$error = $message;
+			$cause = $previous;
 		});
 
 		$received = '';
@@ -66,13 +69,16 @@ final class ObjectReadStreamTest extends TestCase {
 
 		self::assertLessThan(strlen($data), strlen($received), 'The final chunk must be withheld');
 		self::assertStringContainsString('SHA-256', (string)$error);
+		self::assertInstanceOf(ContentMismatchException::class, $cause, 'Wrong bytes mean a damaged object');
 	}
 
 	public function testTruncatedObjectFails(): void {
 		$data = random_bytes(100_000);
 		$error = null;
-		$handle = ObjectReadStream::open(self::reader(substr($data, 0, 60_000)), strlen($data), hash('sha256', $data), function (string $message) use (&$error): void {
+		$cause = null;
+		$handle = ObjectReadStream::open(self::reader(substr($data, 0, 60_000)), strlen($data), hash('sha256', $data), function (string $message, ?\Throwable $previous) use (&$error, &$cause): void {
 			$error = $message;
+			$cause = $previous;
 		});
 		$received = '';
 		while (!feof($handle)) {
@@ -85,6 +91,7 @@ final class ObjectReadStreamTest extends TestCase {
 		fclose($handle);
 		self::assertSame(60_000, strlen($received));
 		self::assertStringContainsString('ended after', (string)$error);
+		self::assertNotInstanceOf(ContentMismatchException::class, $cause, 'A short read can be a dropped connection, not proof of damage');
 	}
 
 	public function testRangeReadsOpenAtOffset(): void {

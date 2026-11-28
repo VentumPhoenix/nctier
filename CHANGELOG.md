@@ -15,6 +15,10 @@ versions with a suffix such as `-beta.1` are pre-releases.
   content) was counted as found again by the next audit, which lifted the
   warning and resumed tiering. The audit now verifies a reappearing object
   the same way, including its hash where the store can compute it.
+- An object that returned wrong bytes when a cold file was read or brought
+  back was only logged. It is now marked missing like an audit finding:
+  tiering and garbage collection pause, administrators see the problem and
+  `occ nctier:audit` names the affected files.
 
 ## 0.1.0-beta.1 — 2026-11-28
 

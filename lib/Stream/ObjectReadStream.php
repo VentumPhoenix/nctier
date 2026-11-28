@@ -115,7 +115,8 @@ final class ObjectReadStream {
 				$actual = hash_final($this->hash);
 				$this->hash = null;
 				if (!hash_equals($this->sha256, $actual)) {
-					$this->fail('Remote object failed SHA-256 verification');
+					$message = 'Remote object failed SHA-256 verification';
+					$this->fail($message, new ContentMismatchException($message));
 					return false;
 				}
 				if ($this->onVerified !== null) {
