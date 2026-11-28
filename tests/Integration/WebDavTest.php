@@ -67,6 +67,44 @@ final class WebDavTest extends IntegrationTestCase {
 		self::assertTrue($content === $this->dav('GET', $uid, 'Holiday/beach.jpg')['body']);
 	}
 
+	/**
+	 * Disabling the app while files are cold loses nothing (design §10.5): the
+	 * files stay listed unchanged, a scan keeps them, opening one shows the
+	 * placeholder's notice, and once the app is enabled again they open
+	 * normally.
+	 */
+	public function testDisablingTheAppWithColdFilesLosesNothing(): void {
+		$uid = $this->createUser();
+		// The first login copies the skeleton files; get that out of the way.
+		$this->props($uid, '');
+		$content = self::randomContent(400_000);
+		$file = $this->writeFile($uid, 'Archive/a.jpg', $content);
+		$this->age($file);
+		$this->tier();
+		$this->assertPlaceholder($this->file($uid, 'Archive/a.jpg'));
+		// Swapping in the placeholder changed the directory's mtime on disk
+		// (documented in design §13); a scan picks that up for the folders.
+		$this->occ('files:scan', $uid);
+		$paths = ['', 'Archive', 'Archive/a.jpg'];
+		$before = $this->snapshot($uid, $paths);
+
+		$this->occ('app:disable', 'nctier');
+		try {
+			$response = $this->dav('GET', $uid, 'Archive/a.jpg');
+			self::assertSame(200, $response['status']);
+			self::assertStringContainsString('Its content is kept in cold storage', $response['body'], 'Without the app, the placeholder explains itself');
+			self::assertFalse($content === $response['body']);
+			self::assertSame($before, $this->snapshot($uid, $paths), 'Listing must not change');
+			$this->occ('files:scan', $uid);
+			self::assertSame($before, $this->snapshot($uid, $paths), 'A scan without the app must keep the file and its metadata');
+		} finally {
+			$this->occ('app:enable', 'nctier');
+		}
+
+		self::assertTrue($content === $this->dav('GET', $uid, 'Archive/a.jpg')['body'], 'With the app enabled again, the file opens normally');
+		self::assertSame($before, $this->snapshot($uid, $paths));
+	}
+
 	public function testReadingQueuesNoRecallWhenRecallOnAccessIsOff(): void {
 		$uid = $this->createUser();
 		$content = self::randomContent(300_000);
@@ -198,8 +236,17 @@ final class WebDavTest extends IntegrationTestCase {
 	 */
 	private function nasIsBack(): void {
 		$this->stores->markUp();
-		exec('php ' . escapeshellarg(\OC::$SERVERROOT . '/occ') . ' nctier:store:test 2>&1', $output, $code);
+		$this->occ('nctier:store:test');
+	}
+
+	/**
+	 * Run occ in its own process, like an administrator would.
+	 */
+	private function occ(string ...$arguments): string {
+		$command = 'php ' . escapeshellarg(\OC::$SERVERROOT . '/occ') . ' ' . implode(' ', array_map('escapeshellarg', $arguments)) . ' 2>&1';
+		exec($command, $output, $code);
 		self::assertSame(0, $code, implode("\n", $output));
+		return implode("\n", $output);
 	}
 
 	/**

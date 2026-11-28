@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 186 scenarios below, 74 are covered, 21 partial and 91 missing; 41
+Of the 188 scenarios below, 79 are covered, 21 partial and 88 missing; 37
 of the open ones are P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
@@ -56,6 +56,14 @@ Fix them along with the tests.
 5. **The restore tool and the manifest are tested separately.**
    `tools/test_nctier_restore.py` builds its own manifest, so a format
    change in `ManifestService` would only show up in a real disaster.
+6. **Resolved.** `recall --all` only knew the index, which has no rows for
+   copies, trash bin items and versions; they stayed cold. It now walks the
+   home directories and confirms with a sweep that nothing is left.
+7. **Index rows of deleted users are kept for ever.** The sweep cannot
+   check a row whose file is outside every home folder, so it keeps the row
+   and with it the object (§9.2). After a user is deleted, their objects are
+   therefore never collected. No data is at risk, but the NAS fills up.
+   See the row "User deleted" in §9.
 
 ---
 
@@ -218,7 +226,7 @@ Fix them along with the tests.
 | Lost database rows rebuilt by the sweep, nothing deleted afterwards | covered | `GarbageCollectionTest::testLostDatabaseRowsAreRebuiltBySweep` | |
 | A copy-on-write during GC bumps `last_ref_at` and wins against trashing | missing | needs two processes, see "Cross-cutting" | P1 |
 | Same-second events are treated as "keep" | partial | `GcPolicyTest` (unit) only | P2 |
-| User deleted: their objects are collected after retention, nobody else's | missing | | P2 |
+| User deleted: their objects are collected after retention, nobody else's | missing | today their index rows keep the objects for ever, see "Found while writing this list" 7 | P2 |
 | Audit: missing object suspends GC and tiering; found again resumes | covered | `GarbageCollectionTest::testAuditFindsMissingObjectsAndSuspendsGarbageCollection`, `testTieringPausesWhileObjectsAreMissing` | |
 | Audit: object with the wrong size is treated as missing | missing | | P1 |
 | Audit: a missing object counts as found again only if it verifies (size, and hash where the store can compute it) | covered | `EvictionTest::testUploadLostDuringTheSettlePeriodKeepsTheFileLocal` ("same size, different bytes") | |
@@ -265,7 +273,7 @@ Fix them along with the tests.
 | `nctier:tier` with `--dry-run`, `--force`, `--user`, `--max-files`, `--max-bytes` | missing | | P2 |
 | `nctier:evict` | missing | | P3 |
 | `nctier:recall <path>`, `--file-id` | missing | | P2 |
-| `nctier:recall --all`, refused without enough free space | missing | | P1 |
+| `nctier:recall --all`, refused without enough free space (minimum free space included), changing nothing | covered | `RemovalTest::testRecallAllRefusesWhenTheDiskCannotHoldEverything` | |
 | `nctier:inspect` | missing | | P3 |
 | `nctier:sweep --gc`, `--dry-run`, `--confirm-instance` | missing | | P1 |
 | `nctier:audit`, `--forget-lost` | partial | the service is tested, the command and its output are not | P2 |
@@ -279,9 +287,10 @@ Fix them along with the tests.
 | Restore tool: verified restore, trash lookup, corrupt and missing objects, path escapes, foreign directory | covered | `tools/test_nctier_restore.py` | |
 | Restore tool run on a manifest written by the app, end to end | missing | see "Found while writing this list" 5 | P1 |
 | Manifest on S3 and SFTP stores | missing | only the local store is tested | P2 |
-| `recall --all` brings every file back, including trash bin and versions | missing | | P1 |
-| App disabled with cold files: notice instead of content, no data loss, file-cache entries kept | missing | | P1 |
-| App enabled again: cold files open again | missing | | P1 |
+| `recall --all` brings every file back, including copies, trash bin and versions, switches tiering off, confirms with a sweep | covered | `RemovalTest::testRecallAllBringsBackEveryFileIncludingTrashBinAndVersions` | |
+| `recall --all` lists placeholders it cannot bring back (group folders, Local external storages) and does not report success | missing | | P2 |
+| App disabled with cold files: notice instead of content, listing unchanged, `files:scan` keeps everything | covered | `WebDavTest::testDisablingTheAppWithColdFilesLosesNothing` | |
+| App enabled again: cold files open again | covered | `WebDavTest::testDisablingTheAppWithColdFilesLosesNothing` | |
 
 ## Admin page and API
 
@@ -298,6 +307,7 @@ Fix them along with the tests.
 | Scenario | Status | Test or gap | Prio |
 |---|---|---|---|
 | Sync clients see no change (ETag, size, mtime, file id of file and folders) | covered | `WebDavTest::testSyncClientsSeeNoChangeThroughTheWholeLifecycle` | |
+| A full `files:scan` after an eviction gives folders a new ETag (directory mtime), never files | covered | documented in design §13; seen in `WebDavTest::testDisablingTheAppWithColdFilesLosesNothing` | |
 | Range requests over HTTP | covered | `WebDavTest::testRangeRequestsOnColdFile` | |
 | Shares and public links | covered | `WebDavTest::testSharesAndPublicLinksServeColdFiles` | |
 | `occ files:scan` leaves cold files untouched | covered | `NextcloudFeaturesTest::testFilesScanLeavesColdFilesUntouched` | |

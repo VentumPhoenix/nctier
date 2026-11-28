@@ -714,7 +714,7 @@ Settings live in app config. Store credentials are encrypted with Nextcloud's
 
 | Feature | Behaviour |
 |---|---|
-| Sync clients | no ETag changes, no re-downloads; reading a cold file is just slower |
+| Sync clients | no ETag changes of files, no re-downloads; reading a cold file is just slower. Swapping a placeholder in or out changes the directory's mtime on disk, so a full `occ files:scan` afterwards gives the folder a new ETag: clients list it again and download nothing |
 | Shares, public links | served through the owner's wrapped storage |
 | Versions | copy-on-write: old content stays referenced, restore without transfer |
 | Trash bin | placeholders move into and out of the trash; space on the NAS is released after trash expiry, retention and remote trash |
