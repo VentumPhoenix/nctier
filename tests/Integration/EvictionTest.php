@@ -172,12 +172,4 @@ final class EvictionTest extends IntegrationTestCase {
 		fclose($handle);
 	}
 
-	private static function flipByte(string $path, int $offset): void {
-		$handle = fopen($path, 'r+b');
-		fseek($handle, $offset);
-		$byte = fread($handle, 1);
-		fseek($handle, $offset);
-		fwrite($handle, chr(ord($byte) ^ 0xff));
-		fclose($handle);
-	}
 }

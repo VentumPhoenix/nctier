@@ -77,6 +77,7 @@ abstract class IntegrationTestCase extends TestCase {
 
 	protected function tearDown(): void {
 		$this->settings->set('fault_points', '');
+		\OCA\NcTier\Service\FaultInjector::clearHooks();
 		$this->stores->markUp();
 		$this->logout();
 		foreach ($this->users as $uid) {
@@ -288,6 +289,19 @@ abstract class IntegrationTestCase extends TestCase {
 
 	protected static function randomContent(int $size): string {
 		return random_bytes($size);
+	}
+
+	/**
+	 * Invert one byte of a file in place: bit rot of the same size. Doing it
+	 * twice restores the original.
+	 */
+	protected static function flipByte(string $path, int $offset): void {
+		$handle = fopen($path, 'r+b');
+		fseek($handle, $offset);
+		$byte = fread($handle, 1);
+		fseek($handle, $offset);
+		fwrite($handle, chr(ord($byte) ^ 0xff));
+		fclose($handle);
 	}
 
 	protected static function removeTree(string $dir): void {
