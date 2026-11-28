@@ -1,0 +1,113 @@
+# SPDX-FileCopyrightText: 2026 VentumPhoenix
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Publishes a release when a tag v<version> is pushed, after the full test
+# suite passed. Versions with a suffix (0.1.0-beta.1) become GitHub
+# pre-releases; Nextcloud offers them only to administrators who ask for
+# pre-releases.
+#
+# The App Store upload runs only when both secrets exist:
+#   APP_PRIVATE_KEY  the key whose certificate Nextcloud signed for "nctier"
+#   APPSTORE_TOKEN   API token of the App Store account owning the app
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  release:
+    name: Publish
+    needs: tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+      APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag against appinfo/info.xml
+        id: version
+        run: |
+          version="$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' appinfo/info.xml | head -n 1)"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match version $version in appinfo/info.xml" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          case "$version" in
+            *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - name: Validate appinfo/info.xml against the App Store schema
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxml2-utils
+          curl -fsSL https://apps.nextcloud.com/schema/apps/info.xsd -o "$RUNNER_TEMP/info.xsd"
+          xmllint --noout --schema "$RUNNER_TEMP/info.xsd" appinfo/info.xml
+
+      - name: Build the archive
+        run: |
+          if [ -n "$APP_PRIVATE_KEY" ]; then
+            install -m 600 /dev/null "$RUNNER_TEMP/nctier.key"
+            printf '%s\n' "$APP_PRIVATE_KEY" > "$RUNNER_TEMP/nctier.key"
+            export NCTIER_SIGNING_KEY="$RUNNER_TEMP/nctier.key"
+          fi
+          bash dev/build-release.sh
+          rm -f "$RUNNER_TEMP/nctier.key"
+
+      - name: Release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          awk -v v="$VERSION" '
+            index($0, "## " v) == 1 { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if [ ! -s "$RUNNER_TEMP/notes.md" ]; then
+            echo "CHANGELOG.md has no section for $VERSION" >&2
+            exit 1
+          fi
+          {
+            echo
+            echo "**Install:** extract into \`custom_apps/\` and run \`occ app:enable nctier\` (see README)."
+            echo
+            echo "SHA-256: \`$(cut -d ' ' -f 1 build/artifacts/nctier-$VERSION.tar.gz.sha256)\`"
+          } >> "$RUNNER_TEMP/notes.md"
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          flags=(--verify-tag --title "nctier $VERSION" --notes-file "$RUNNER_TEMP/notes.md")
+          if [ "$PRERELEASE" = true ]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" \
+            "build/artifacts/nctier-$VERSION.tar.gz" \
+            "build/artifacts/nctier-$VERSION.tar.gz.sha256"
+
+      - name: Publish to the Nextcloud App Store
+        if: env.APPSTORE_TOKEN != '' && env.APP_PRIVATE_KEY != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          download="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/nctier-$VERSION.tar.gz"
+          jq -n --arg download "$download" --rawfile signature "build/artifacts/nctier-$VERSION.tar.gz.sig" \
+            '{download: $download, signature: $signature, nightly: false}' > "$RUNNER_TEMP/release.json"
+          curl -fsS -X POST https://apps.nextcloud.com/api/v1/apps/releases \
+            -H "Authorization: Token $APPSTORE_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data "@$RUNNER_TEMP/release.json"
