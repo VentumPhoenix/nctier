@@ -47,7 +47,7 @@ class InstanceHeartbeat {
 		}
 		return sprintf(
 			'Another Nextcloud instance with the same identity is using this store (heartbeat from %s at %s). '
-			. 'If this instance was cloned or its database restored, confirm with "occ nctier:gc --confirm-instance".',
+			. 'If this instance was cloned or its database restored, confirm with "occ nctier:sweep --confirm-instance".',
 			is_array($data) ? (string)($data['host'] ?? '?') : '?',
 			is_array($data) ? (string)($data['at'] ?? '?') : '?',
 		);
