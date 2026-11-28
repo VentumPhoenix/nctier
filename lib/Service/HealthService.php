@@ -76,9 +76,10 @@ class HealthService {
 
 		$lastSweep = $this->runs->last(SweepService::KIND);
 		if ($lastSweep !== null && $lastSweep->status !== RunRepository::STATUS_COMPLETE && $lastSweep->status !== RunRepository::STATUS_RUNNING) {
-			$damaged = count($lastSweep->stats['damaged'] ?? []);
-			$problems['sweep-incomplete'] = $damaged > 0
-				? 'The last sweep found damaged placeholders; garbage collection is suspended.'
+			$damaged = array_values(array_filter((array)($lastSweep->stats['damaged'] ?? []), 'is_string'));
+			$problems['sweep-incomplete'] = $damaged !== []
+				? sprintf('The last sweep found %s damaged placeholder%s, for example %s. Garbage collection is suspended until each is repaired or deleted (also from the trash bin).',
+					count($damaged) >= 20 ? 'at least 20' : (string)count($damaged), count($damaged) === 1 ? '' : 's', $damaged[0])
 				: 'The last sweep was incomplete (' . ($lastSweep->error ?? 'see log') . '); garbage collection is suspended.';
 		}
 		$lastComplete = $this->runs->last(SweepService::KIND, RunRepository::STATUS_COMPLETE);

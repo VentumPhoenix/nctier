@@ -21,6 +21,12 @@ use OCP\Notification\IManager;
  */
 class ProblemNotifications {
 	private const STATE_KEY = 'notified_problems';
+	private const SINCE_KEY = 'problems_since';
+	/**
+	 * Problems that often clear up by themselves are only notified once they
+	 * last this long, in seconds: a NAS that reboots is not worth a message.
+	 */
+	public const DELAYS = ['store-offline' => 1800];
 
 	public function __construct(
 		private readonly IManager $notifications,
@@ -36,16 +42,29 @@ class ProblemNotifications {
 	public function sync(array $problems): void {
 		$previous = json_decode($this->settings->get(self::STATE_KEY, '[]'), true);
 		$previous = is_array($previous) ? $previous : [];
+		$since = json_decode($this->settings->get(self::SINCE_KEY, '{}'), true);
+		$since = is_array($since) ? $since : [];
+		$now = $this->time->getTime();
 
-		foreach (array_diff(array_keys($problems), $previous) as $key) {
+		$present = [];
+		$due = [];
+		foreach (array_keys($problems) as $key) {
+			$present[$key] = (int)($since[$key] ?? $now);
+			if ($now - $present[$key] >= (self::DELAYS[$key] ?? 0)) {
+				$due[] = (string)$key;
+			}
+		}
+
+		foreach (array_diff($due, $previous) as $key) {
 			$this->notifyAdmins($key, $problems[$key]);
 		}
-		foreach (array_diff($previous, array_keys($problems)) as $key) {
+		foreach (array_diff($previous, $due) as $key) {
 			$notification = $this->notifications->createNotification();
 			$notification->setApp(Application::APP_ID)->setObject('problem', (string)$key);
 			$this->notifications->markProcessed($notification);
 		}
-		$this->settings->set(self::STATE_KEY, json_encode(array_values(array_keys($problems))));
+		$this->settings->set(self::STATE_KEY, json_encode(array_values($due)));
+		$this->settings->set(self::SINCE_KEY, json_encode((object)$present));
 	}
 
 	private function notifyAdmins(string $key, string $message): void {

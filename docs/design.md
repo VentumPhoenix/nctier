@@ -616,7 +616,8 @@ garbage collection or test objects.
 
 A circuit breaker in the distributed cache makes requests fail fast instead of
 each waiting for a TCP timeout. Health checks run every 5 minutes; when the
-store is offline for longer than a threshold, administrators are notified.
+store is offline for longer than 30 minutes, administrators are notified; a
+NAS that merely reboots is not worth a message.
 
 A store that answers but refuses access (a wrong SFTP password or key, a
 wrong S3 secret) is not offline: it is reported as a configuration problem

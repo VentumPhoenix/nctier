@@ -47,6 +47,10 @@ versions with a suffix such as `-beta.1` are pre-releases.
   entries for copies, old versions and trash bin items of cold files. It now
   also restores every other object on the store, under `_unlisted/`, at the
   path it had when it was uploaded.
+- Administrators were notified about an offline NAS at the first failed
+  check, also when it only rebooted. They are now notified once it has been
+  offline for 30 minutes. The notification about damaged placeholders now
+  names one of them, so that it can be found.
 - A tiering run failed with an exception when the store marker did not
   match or the store was read-only. It now reports why it did not run.
 
