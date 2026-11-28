@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 195 scenarios below, 129 are covered, 17 partial and 49 missing;
+Of the 195 scenarios below, 141 are covered, 13 partial and 41 missing;
 none of the open ones is P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
@@ -47,9 +47,12 @@ Fix them along with the tests.
    *suspect*, but `RecallService` only logged it. A complete read or
    download with the wrong hash now marks the object missing
    (`DamagedObjects`), which pauses tiering and GC like an audit finding.
-3. **§15 says unit tests cover "policy, settle logic".** There are none:
-   `CandidateFinder`, the time window and the settle check have no unit
-   tests.
+3. **Resolved.** §15 claimed unit tests for "policy, settle logic" that did
+   not exist. The time window is now a pure function with unit tests
+   (`TimeWindowTest`); the policy as a whole is tested against a real
+   instance (`PolicyTest`), the settle period in `EvictionTest`. §15 says
+   so now. §8.4 also promised a dry-run breakdown per user and type that
+   was never built; it is on the roadmap (§16) instead.
 4. **Resolved.** `StoreContractTest::testGeneratedKeyPairCanLogIn` never
    logged in; it only checked the format of the keys. The test now installs
    the public key on the SFTP server and logs in with the private key
@@ -191,23 +194,23 @@ Fix them along with the tests.
 
 | Scenario | Status | Test or gap | Prio |
 |---|---|---|---|
-| Web and WebDAV reads record an access | partial | implied by the recall queue in `WebDavTest`; the access row itself is not checked | P2 |
-| CLI and cron reads are not counted as access | missing | | P2 |
+| Web and WebDAV reads record an access | covered | `WebDavTest::testDownloadRecordsAnAccess` | |
+| CLI and cron reads are not counted as access | covered | `PolicyTest::testReadsOnTheCommandLineDoNotCountAsAccess` | |
 | Access written at most once per file per day | missing | | P3 |
 | Filesystem atime option | missing | | P3 |
 | MIME filter, minimum size, minimum age | covered | `LifecycleTest::testSmallAndRecentAndOtherTypesStayLocal` | |
-| Minimum size can never be set below 64 KiB | missing | | P2 |
-| Recently modified but long unread, and the reverse: neither is a candidate | partial | only "recently written" is tested | P2 |
-| Exclusions by user, group, path pattern; included groups | missing | | P2 |
+| Minimum size can never be set below 64 KiB | covered | `PolicyTest::testMinimumSizeIsNeverBelow64KiB` | |
+| Recently modified but long unread, and the reverse: neither is a candidate | covered | `PolicyTest::testARecentReadOrARecentChangeKeepsAFileHot` | |
+| Exclusions by user, group, path pattern; included groups | covered | `PolicyTest::testUsersGroupsAndPathsCanBeExcluded` | |
 | Only `files/` in home folders is a source, never `files_trashbin`, `files_versions` (`uploads` and app data follow from the same rule) | covered | `UploadTest::testTrashBinAndVersionsAreNeverTiered` | |
 | Pagination over more files than one page | missing | | P3 |
-| Previews are generated before tiering and served while the NAS is offline | missing | tests use `previews_before_tiering = no` | P2 |
-| Mode `off`: nothing runs | missing | | P2 |
-| Mode `dry-run`: real runs refused, dry runs report | partial | `LifecycleTest::testDryRunChangesNothing` uses a forced dry run; the mode setting is not tested | P2 |
-| Dry-run report: counts and bytes per user and type, largest files | partial | only the candidate count is checked | P3 |
-| Time window, including one across midnight, in the configured time zone | missing | | P2 |
+| Previews are generated before tiering and served while the NAS is offline; without them the original would be needed | covered | `PolicyTest::testPreviewsMadeBeforeTieringAreShownWhileTheNasIsOffline` | |
+| Mode `off`: nothing runs, not the background job either; `--force` still can | covered | `PolicyTest::testModeOffRunsNothingUnlessAnAdministratorForcesIt` | |
+| Mode `dry-run`: real runs and the background job change nothing, dry runs report | covered | `PolicyTest::testDryRunModeOnlyReports` | |
+| Dry-run report: number of files, bytes, largest files first | covered | `PolicyTest::testDryRunModeOnlyReports` | |
+| Time window, including one across midnight, in the configured time zone | covered | `TimeWindowTest`, `PolicyTest::testTieringOnlyRunsInsideTheTimeWindow` | |
 | Upload and download bandwidth limits applied to real transfers | partial | `ThrottleAndHashingTest` (unit) only | P3 |
-| Maximum bytes per run; `--max-files`, `--max-bytes`, `--user` | missing | | P2 |
+| Maximum bytes per run; `--max-files`, `--max-bytes`, `--user` | covered | `PolicyTest::testLimitsPerRun` | |
 | Self-test refuses tiering with server-side encryption | covered | `EnvironmentChecksTest::testServerSideEncryptionIsRefused`, `testTieringStopsWhileServerSideEncryptionIsEnabled` | |
 | Self-test refuses tiering without sparse-file support | covered | `EnvironmentChecksTest::testFileSystemWithoutSparseFilesIsRefused` (mocked allocation) | |
 | Self-test refuses object storage as primary storage | covered | `EnvironmentChecksTest::testObjectStorageAsPrimaryStorageIsRefused` (mocked configuration) | |
@@ -258,7 +261,7 @@ Fix them along with the tests.
 |---|---|---|---|
 | Browse, upload, edit, delete keep working; cold files 503; never placeholder bytes | covered | `WebDavTest::testNasOfflineOverHttp`, `FailureModesTest::testOfflineStoreFailsCleanlyAndKeepsEverything` | |
 | Content edited away or deleted while offline is kept as version or trash item | covered | `WebDavTest::testNasOfflineOverHttp` | |
-| Previews of tiered photos while offline | missing | | P2 |
+| Previews of tiered photos while offline | covered | `PolicyTest::testPreviewsMadeBeforeTieringAreShownWhileTheNasIsOffline` | |
 | Tiering, recall, eviction, GC pause and resume | partial | `ModelBasedTest` toggles the NAS; no test asserts the pause itself | P2 |
 | Circuit breaker fails fast and closes again | partial | used by `WebDavTest`, not asserted | P2 |
 | Offline longer than 30 minutes: administrators notified, not before; withdrawn once back | covered | `NotificationsTest::testOfflineNasIsNotifiedOnlyWhenItStaysOffline` | |

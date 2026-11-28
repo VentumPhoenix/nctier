@@ -453,8 +453,8 @@ is offline.
 
 ### 8.4 Modes and limits
 
-- `off` → `dry-run` → `active`. A dry run reports what would move: counts and
-  bytes per user and type, plus the largest files. New installations start
+- `off` → `dry-run` → `active`. A dry run reports what would move: the
+  number of files and bytes, and the largest files. New installations start
   `off`.
 - Time window (default 01:00–07:00), upload and download bandwidth limits,
   maximum bytes per run.
@@ -788,8 +788,9 @@ Settings live in app config. Store credentials are encrypted with Nextcloud's
 Data safety is only as good as its tests. Four layers:
 
 1. **Unit tests** (PHPUnit, no Nextcloud): placeholder codec and HMAC, stream
-   wrappers (seek, ranges, hash hold-back), GC rules, policy, settle logic.
-   PHP 8.1–8.4.
+   wrappers (seek, ranges, hash hold-back), GC rules, the time window, the
+   local-directory store. PHP 8.1–8.4. The policy as a whole (modes,
+   exclusions, limits, ages) is tested against a real instance.
 2. **Integration tests** (PHPUnit inside a real Nextcloud 31 container): every
    row of §6.2 and §6.3 against real storages — versions, trash, shares,
    rename/copy/move, `files:scan`, DAV size checks — using a local-directory
@@ -845,4 +846,5 @@ end-to-end suites on every push to `main` and nightly.
 - WebDAV and SMB stores
 - optional client-side encryption of objects
 - per-user opt-in/opt-out in personal settings
+- dry-run report broken down per user and file type
 - re-sparsifying dense placeholders

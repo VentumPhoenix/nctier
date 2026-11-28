@@ -181,6 +181,24 @@ final class WebDavTest extends IntegrationTestCase {
 		self::assertStringContainsString('selfTest', $response['body']);
 	}
 
+	/**
+	 * A download by a user counts as an access, which keeps the file hot
+	 * (design §8.1); reads on the command line do not (PolicyTest).
+	 */
+	public function testDownloadRecordsAnAccess(): void {
+		$uid = $this->createUser();
+		$file = $this->writeFile($uid, 'a.jpg', self::randomContent(200_000));
+		$this->age($file);
+		$access = Server::get(\OCA\NcTier\Db\AccessRepository::class);
+		self::assertLessThan(time() - 86400, (int)$access->lastAccess($file->getId()));
+
+		self::assertSame(200, $this->dav('GET', $uid, 'a.jpg')['status']);
+
+		self::assertGreaterThan(time() - 120, (int)$access->lastAccess($file->getId()));
+		$this->tier();
+		$this->assertNotPlaceholder($this->file($uid, 'a.jpg'));
+	}
+
 	public function testReadingQueuesNoRecallWhenRecallOnAccessIsOff(): void {
 		$uid = $this->createUser();
 		$content = self::randomContent(300_000);
