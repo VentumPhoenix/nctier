@@ -24,6 +24,9 @@ versions with a suffix such as `-beta.1` are pre-releases.
   app they could not be opened. It now walks every home folder, keeps the
   minimum free space, switches tiering off, and confirms with a sweep that
   no cold file is left before saying the app can be disabled.
+- With "never delete" switched on, an object in the remote trash was no
+  longer brought back when a placeholder for it reappeared, so that file
+  stayed unreadable. Restoring now happens whatever stops deletions.
 - A tiering run failed with an exception when the store marker did not
   match or the store was read-only. It now reports why it did not run.
 

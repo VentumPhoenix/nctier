@@ -530,6 +530,11 @@ GC is suspended by any of these: an incomplete last sweep, an unresolved audit
 finding, a damaged placeholder, a store marker mismatch, an instance identity
 conflict (§9.6), or the administrator's "never delete" setting.
 
+Suspending GC stops deletions only. An object that a sweep flagged because a
+placeholder for it reappeared is still brought back from the remote trash
+(§9.4), because that never deletes anything. Only a read-only store, or a
+store that cannot be reached or whose marker does not match, prevents it.
+
 ### 9.4 Remote trash
 
 "Deleting" an object moves it to `trash/<date>/`: a rename on SFTP and local

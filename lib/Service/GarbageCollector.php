@@ -48,30 +48,46 @@ class GarbageCollector {
 	 */
 	public function collect(SweepReport $sweep, bool $dryRun = false): GcReport {
 		$storeId = $this->settings->storeId();
-		$suspended = $this->suspension($sweep, $storeId);
-		if ($suspended !== null) {
-			$this->logger->warning('Garbage collection suspended: {reason}', ['app' => 'nctier', 'reason' => $suspended]);
-			return GcReport::notRun($suspended);
+		if ($storeId === null) {
+			return GcReport::notRun('the store has not been initialised');
 		}
-		/** @var string $storeId */
+		if ($this->settings->readOnlyStore()) {
+			return GcReport::notRun('the store is configured read-only');
+		}
 		$store = $this->stores->store();
 		try {
 			$store->ping();
 			$this->identity->assertMatches($store);
-			$conflict = $this->heartbeat->conflict($store);
 		} catch (\Throwable $e) {
 			return GcReport::notRun('store not usable: ' . $e->getMessage());
-		}
-		if ($conflict !== null) {
-			$this->logger->critical($conflict, ['app' => 'nctier']);
-			return GcReport::notRun($conflict);
 		}
 
 		$report = new GcReport();
 		$report->dryRun = $dryRun;
+		// Bringing an object back from the remote trash is never a deletion:
+		// it happens whatever stops deletions, also with "never delete".
+		if (!$dryRun) {
+			$this->restoreFlagged($store, $storeId, $report);
+		}
+
+		$suspended = $this->suspension($sweep, $storeId);
+		if ($suspended === null) {
+			try {
+				$suspended = $this->heartbeat->conflict($store);
+			} catch (\Throwable $e) {
+				$suspended = 'store not usable: ' . $e->getMessage();
+			}
+			if ($suspended !== null) {
+				$this->logger->critical($suspended, ['app' => 'nctier']);
+			}
+		}
+		if ($suspended !== null) {
+			$this->logger->warning('Garbage collection suspended: {reason}', ['app' => 'nctier', 'reason' => $suspended]);
+			$report->notRun = $suspended;
+			return $report;
+		}
 		if (!$dryRun) {
 			$this->heartbeat->beat($store);
-			$this->restoreFlagged($store, $storeId, $report);
 		}
 		$policy = new GcPolicy($this->settings->gcRetentionDays() * 86400, $this->settings->remoteTrashDays() * 86400);
 		$this->trashUnreferenced($store, $storeId, $sweep, $policy, $dryRun, $report);
@@ -213,15 +229,9 @@ class GarbageCollector {
 	/**
 	 * Every reason not to delete anything (design §9.3).
 	 */
-	private function suspension(SweepReport $sweep, ?string $storeId): ?string {
-		if ($storeId === null) {
-			return 'the store has not been initialised';
-		}
+	private function suspension(SweepReport $sweep, string $storeId): ?string {
 		if ($this->settings->neverDelete()) {
 			return 'deleting from the store is disabled ("never delete")';
-		}
-		if ($this->settings->readOnlyStore()) {
-			return 'the store is configured read-only';
 		}
 		if (!$sweep->isComplete()) {
 			return 'the sweep was not complete' . ($sweep->errorSummary() === null ? '' : ': ' . $sweep->errorSummary());
