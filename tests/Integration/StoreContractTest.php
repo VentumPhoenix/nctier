@@ -239,10 +239,128 @@ final class StoreContractTest extends TestCase {
 		$s3->ping();
 	}
 
-	public function testGeneratedKeyPairCanLogIn(): void {
+	/**
+	 * The admin page generates a key pair; the administrator adds the public
+	 * key to the NAS user's authorized_keys. That key alone must log in.
+	 */
+	public function testGeneratedKeyPairLogsInWithoutAPassword(): void {
 		$pair = SftpStore::generateKeyPair('nctier-test');
 		self::assertStringStartsWith('ssh-rsa ', $pair['public']);
-		self::assertStringContainsString('PRIVATE KEY', $pair['private']);
+		[$host, $port, $user, $password] = self::SFTP_SHELL;
+		$admin = new \phpseclib\Net\SFTP($host, $port, 10);
+		self::assertTrue($admin->login($user, $password));
+		$admin->mkdir('.ssh');
+		$admin->chmod(0700, '.ssh');
+		$previous = $admin->get('.ssh/authorized_keys');
+		self::assertTrue($admin->put('.ssh/authorized_keys', (is_string($previous) ? $previous : '') . $pair['public'] . "\n"));
+		$admin->chmod(0600, '.ssh/authorized_keys');
+		try {
+			$store = new SftpStore($host, $port, $user, '', $pair['private'], SftpStore::probeHostKey($host, $port, 10), 'contract-' . bin2hex(random_bytes(5)), 'auto', 10);
+			$store->ping();
+			$store->initializeLayout();
+			[$path, $content] = $this->localFile(100_000);
+			$key = ObjectPaths::newKey();
+			$result = $store->upload($key, new UploadSource($path, strlen($content)));
+			self::assertSame('sha256-remote', $result->verification);
+			$store->deleteUnreferenced($key);
+
+			$stranger = SftpStore::generateKeyPair('not-authorised');
+			$refused = new SftpStore($host, $port, $user, '', $stranger['private'], SftpStore::probeHostKey($host, $port, 10), 'contract', 'auto', 10);
+			$this->assertRefusedAsWrongCredentials($refused);
+		} finally {
+			if (is_string($previous)) {
+				$admin->put('.ssh/authorized_keys', $previous);
+			} else {
+				$admin->delete('.ssh/authorized_keys');
+			}
+		}
+	}
+
+	/**
+	 * Wrong credentials are a configuration problem, not an offline NAS: the
+	 * error must say so, and must not trip the offline circuit breaker.
+	 */
+	public function testWrongCredentialsAreNotMistakenForAnOfflineNas(): void {
+		[$host, $port, $user] = self::SFTP_SHELL;
+		$this->assertRefusedAsWrongCredentials(new SftpStore($host, $port, $user, 'wrong-password', '', SftpStore::probeHostKey($host, $port, 10), 'contract', 'auto', 10));
+		[$endpoint, $key] = self::S3;
+		$this->assertRefusedAsWrongCredentials(new S3Store($endpoint, 'us-east-1', 'nctier-test', 'contract', $key, 'wrong-secret', true, false, null, 10));
+	}
+
+	/**
+	 * @return array<string, array{string}>
+	 */
+	public static function dropDirections(): array {
+		return ['during an upload' => ['up'], 'during a read' => ['down']];
+	}
+
+	/**
+	 * The network drops in the middle of a transfer. An upload must leave no
+	 * object under its key; a read must fail short of the full size, and not
+	 * be taken for damaged data (it can be retried).
+	 */
+	#[DataProvider('dropDirections')]
+	public function testSftpConnectionDropInTheMiddleOfATransfer(string $direction): void {
+		[$host, $port, $user, $password] = self::SFTP_SHELL;
+		$root = 'contract-' . bin2hex(random_bytes(5));
+		$fingerprint = SftpStore::probeHostKey($host, $port, 10);
+		$direct = new SftpStore($host, $port, $user, $password, '', $fingerprint, $root, 'auto', 10);
+		$direct->initializeLayout();
+		[$path, $content] = $this->localFile(3_000_000);
+		$key = ObjectPaths::newKey();
+		if ($direction === 'down') {
+			$result = $direct->upload($key, new UploadSource($path, strlen($content)));
+		}
+
+		$proxyPort = random_int(40000, 49000);
+		$proxy = proc_open([PHP_BINARY, __DIR__ . '/Support/drop-proxy.php', (string)$proxyPort, $host, (string)$port, $direction, '1000000'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+		self::assertIsResource($proxy);
+		self::assertSame("ready\n", fgets($pipes[1]));
+		try {
+			$dropping = new SftpStore('127.0.0.1', $proxyPort, $user, $password, '', $fingerprint, $root, 'auto', 10);
+			if ($direction === 'up') {
+				try {
+					$dropping->upload($key, new UploadSource($path, strlen($content)));
+					self::fail('An upload over a dropped connection cannot succeed');
+				} catch (StoreException) {
+				}
+				self::assertNull($direct->stat($key), 'No object may appear under the key');
+				$direct->cleanupTemporary(0);
+				return;
+			}
+			$error = null;
+			$stream = ObjectReadStream::open($dropping->rangeReader($key), strlen($content), $result->sha256, static function (string $message, ?\Throwable $previous) use (&$error): void {
+				$error = $previous ?? new \RuntimeException($message);
+			});
+			$received = '';
+			while (!feof($stream) && is_string($chunk = @fread($stream, 65536)) && $chunk !== '') {
+				$received .= $chunk;
+			}
+			fclose($stream);
+			self::assertLessThan(strlen($content), strlen($received), 'A dropped read must not look complete');
+			self::assertNotNull($error);
+			self::assertNotInstanceOf(\OCA\NcTier\Stream\ContentMismatchException::class, $error, 'A dropped connection is not damaged data');
+			$again = ObjectReadStream::open($direct->rangeReader($key), strlen($content), $result->sha256);
+			self::assertSame(hash('sha256', $content), hash('sha256', (string)stream_get_contents($again)), 'The next read works');
+			fclose($again);
+		} finally {
+			proc_terminate($proxy);
+			proc_close($proxy);
+			if ($direction === 'down') {
+				$direct->deleteUnreferenced($key);
+			}
+		}
+	}
+
+	private function assertRefusedAsWrongCredentials(RemoteStore $store): void {
+		try {
+			$store->ping();
+			self::fail('Wrong credentials must be refused');
+		} catch (StoreUnavailableException $e) {
+			self::fail('Wrong credentials were taken for an offline NAS: ' . $e->getMessage());
+		} catch (StoreException $e) {
+			self::assertNotSame('', $e->getMessage());
+		}
 	}
 
 	private function store(string $kind): RemoteStore {

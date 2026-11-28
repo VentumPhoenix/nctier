@@ -16,8 +16,8 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 194 scenarios below, 119 are covered, 17 partial and 58 missing;
-5 of the open ones are P1. The §14 table only refers back to rows elsewhere
+Of the 194 scenarios below, 122 are covered, 17 partial and 55 missing;
+3 of the open ones are P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
 ## Read this first
@@ -50,9 +50,10 @@ Fix them along with the tests.
 3. **§15 says unit tests cover "policy, settle logic".** There are none:
    `CandidateFinder`, the time window and the settle check have no unit
    tests.
-4. **`StoreContractTest::testGeneratedKeyPairCanLogIn` never logs in.** It
-   only checks the format of the generated keys. Key authentication, the
-   recommended setup for TrueNAS, is untested.
+4. **Resolved.** `StoreContractTest::testGeneratedKeyPairCanLogIn` never
+   logged in; it only checked the format of the keys. The test now installs
+   the public key on the SFTP server and logs in with the private key
+   alone.
 5. **The restore tool and the manifest are tested separately.**
    `tools/test_nctier_restore.py` builds its own manifest, so a format
    change in `ManifestService` would only show up in a real disaster.
@@ -95,10 +96,10 @@ Fix them along with the tests.
 | S3 multipart upload verified per part | covered | `StoreContractTest::testS3MultipartUploadIsVerifiedPerPart` | |
 | Full pipeline over each real store | covered | `RemoteStorePipelineTest::testPipeline` | |
 | SFTP host key mismatch stops all access | covered | `StoreContractTest::testSftpRefusesUnknownHostKey` | |
-| SFTP key authentication with a generated key pair | missing | see "Found while writing this list" 4 | P1 |
+| SFTP key authentication with a generated key pair; a key that is not authorised is refused | covered | `StoreContractTest::testGeneratedKeyPairLogsInWithoutAPassword` | |
 | Unreachable server is reported as unavailable | covered | `StoreContractTest::testUnreachableServersAreUnavailable` | |
-| Wrong credentials give a clear error and are not treated as "offline" | missing | | P2 |
-| SFTP connection drops in the middle of an upload or a read | missing | | P1 |
+| Wrong credentials (SFTP password or key, S3 secret) give a clear error and are not treated as "offline" | covered | `StoreContractTest::testWrongCredentialsAreNotMistakenForAnOfflineNas` | |
+| SFTP connection drops in the middle of an upload (no object left) or a read (fails short, not taken for damage, next read works) | covered | `StoreContractTest::testSftpConnectionDropInTheMiddleOfATransfer` (dropping TCP proxy) | |
 | S3 with TLS verification on, using Nextcloud's trusted certificates | missing | tests use plain HTTP | P2 |
 | SFTP verification setting forced to remote hash or read-back | partial | only `auto` is tested | P3 |
 | Foreign instance's marker refused | covered | `AdministrationTest::testStoreMarkerOfAnotherInstanceIsRefused` | |
