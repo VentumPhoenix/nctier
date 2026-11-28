@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 190 scenarios below, 85 are covered, 21 partial and 84 missing; 33
+Of the 191 scenarios below, 92 are covered, 21 partial and 78 missing; 26
 of the open ones are P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
@@ -101,8 +101,8 @@ Fix them along with the tests.
 | Foreign instance's marker refused | covered | `AdministrationTest::testStoreMarkerOfAnotherInstanceIsRefused` | |
 | Non-empty directory without marker not adopted | covered | `AdministrationTest::testNonEmptyDirectoryIsNotAdopted` | |
 | New empty store refused while cold files exist | covered | `AdministrationTest::testNewEmptyStoreIsRefusedWhileColdFilesExist` | |
-| NAS moved: configuration points at the existing store again, marker matches, everything resumes | missing | | P1 |
-| Marker removed or changed on the NAS while in use: store refused, GC suspended, alert | missing | | P1 |
+| NAS moved: configuration points at the existing store again, marker matches, everything resumes | covered | `StoreOwnershipTest::testNasAtANewAddressIsTakenBackByItsMarker` | |
+| Marker removed or changed on the NAS while in use: tiering and GC stop, `store-identity` problem, everything resumes once it matches again | covered | `StoreOwnershipTest::testChangedMarkerStopsTieringAndDeletion` | |
 | Path traversal in object keys rejected | covered | `LocalDirStoreTest::testPathTraversalIsRejected` | |
 
 ## §6 Storage wrapper
@@ -235,9 +235,9 @@ Fix them along with the tests.
 | Audit names the affected files | covered | `GarbageCollectionTest::testLostObjectIsForgottenOnlyOnceNothingRefersToIt` | |
 | `--forget-lost` only once nothing refers to the object | covered | `GarbageCollectionTest::testLostObjectIsForgottenOnlyOnceNothingRefersToIt` | |
 | Clone detected by heartbeat: GC suspended | covered | `GarbageCollectionTest::testSecondInstanceWithSameIdentitySuspendsGarbageCollection` | |
-| `nctier:sweep --confirm-instance` resolves a false clone alarm | missing | | P1 |
-| Read-only store: no uploads, no GC, no writes to the store at all | missing | | P1 |
-| "Never delete": GC never trashes or purges | missing | | P1 |
+| `nctier:sweep --confirm-instance` resolves a false clone alarm | covered | `StoreOwnershipTest::testConfirmInstanceEndsAFalseCloneAlarm` | |
+| Read-only store: no uploads, no GC, no heartbeat, no manifest, no test object; the store stays byte for byte the same while files are read and recalled | covered | `StoreOwnershipTest::testReadOnlyStoreIsNeverWrittenTo` | |
+| "Never delete": GC never trashes or purges, but still restores from the remote trash | covered | `StoreOwnershipTest::testNeverDeleteKeepsEveryObjectButStillRestores` | |
 | Remote trash on S3 is copy plus delete | covered | `StoreContractTest::testTrashRestoreAndPurge` | |
 
 ## §10 Operations
@@ -270,13 +270,14 @@ Fix them along with the tests.
 | `nctier:status`, also `--output=json` | missing | | P2 |
 | `nctier:store:configure` | missing | | P2 |
 | `nctier:store:test` | partial | run as a subprocess in `WebDavTest`, output not checked | P2 |
-| `nctier:store:init`, `--adopt` | missing | | P1 |
+| `nctier:store:init`, `--adopt` after a lost configuration; never another instance's store | covered | `StoreOwnershipTest::testStoreIsAdoptedAfterTheConfigurationWasLost`, `testAdoptNeverTakesOverTheStoreOfAnotherInstance`, `testNasAtANewAddressIsTakenBackByItsMarker` | |
 | `nctier:tier` with `--dry-run`, `--force`, `--user`, `--max-files`, `--max-bytes` | missing | | P2 |
 | `nctier:evict` | missing | | P3 |
 | `nctier:recall <path>`, `--file-id` | missing | | P2 |
 | `nctier:recall --all`, refused without enough free space (minimum free space included), changing nothing | covered | `RemovalTest::testRecallAllRefusesWhenTheDiskCannotHoldEverything` | |
 | `nctier:inspect` | missing | | P3 |
-| `nctier:sweep --gc`, `--dry-run`, `--confirm-instance` | missing | | P1 |
+| `nctier:sweep --gc`, `--confirm-instance` | covered | `StoreOwnershipTest::testConfirmInstanceEndsAFalseCloneAlarm`, `testReadOnlyStoreIsNeverWrittenTo` | |
+| `nctier:sweep --gc --dry-run` reports and changes nothing | missing | | P2 |
 | `nctier:audit`, `--forget-lost` | partial | the service is tested, the command and its output are not | P2 |
 
 ### Disaster recovery and removing the app
@@ -335,7 +336,7 @@ Each row of the design's failure table, and where it is covered above.
 | App disabled | missing | §10 Removing the app |
 | NAS object deleted externally | covered | §9 Audit |
 | Wrong or foreign store configured | covered | §5 |
-| Instance cloned | covered | §9; the way out (`--confirm-instance`) is missing |
+| Instance cloned | covered | §9, including the way out (`--confirm-instance`) and read-only clones |
 | Bug in reference tracking | covered | §9, `ModelBasedTest` |
 | No sparse-file support | covered | §8 self-test |
 
