@@ -625,8 +625,9 @@ store is offline for longer than 30 minutes, administrators are notified; a
 NAS that merely reboots is not worth a message.
 
 A store that answers but refuses access (a wrong SFTP password or key, a
-wrong S3 secret) is not offline: it is reported as a configuration problem
-and does not trip the circuit breaker. A connection that drops in the
+wrong S3 secret, a TLS certificate Nextcloud does not trust) is not
+offline: it is reported as a configuration problem and does not trip the
+circuit breaker. A connection that drops in the
 middle of a transfer is offline: the upload leaves no object, the read
 fails short of the full size and is retried later.
 

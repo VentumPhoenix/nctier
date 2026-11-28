@@ -43,6 +43,15 @@ docker compose cp nctier-dev.config.php nextcloud:/var/www/html/config/nctier-de
 docker compose exec -T nextcloud chown www-data:www-data /var/www/html/config/nctier-dev.config.php
 
 occ app:enable nctier
+# Trust the CA of the HTTPS front of the S3 server (Caddy creates it at start).
+for _ in $(seq 1 30); do
+	if docker compose exec -T s3-tls test -f /data/caddy/pki/authorities/local/root.crt; then
+		break
+	fi
+	sleep 1
+done
+docker compose exec -T s3-tls cat /data/caddy/pki/authorities/local/root.crt | docker compose exec -T nextcloud sh -c 'cat > /tmp/s3-tls-root.crt'
+occ security:certificates:import /tmp/s3-tls-root.crt
 # Local external storages are wrapped and swept too; the tests mount some.
 occ app:enable files_external
 # Group folders: cold files moved or copied into one must keep working.

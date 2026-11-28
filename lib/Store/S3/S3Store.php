@@ -464,6 +464,12 @@ final class S3Store implements RemoteStore {
 	 */
 	private function translate(AwsException $e): StoreException {
 		$status = $e->getStatusCode();
+		// cURL 60: the server's certificate is not trusted; 51: it does not
+		// match the host name. Neither is an offline NAS.
+		if ($status === null && preg_match('/cURL error (60|51)\b/', $e->getMessage()) === 1) {
+			return new StoreException('The S3 server\'s TLS certificate is not trusted. Import its CA with occ security:certificates:import, '
+				. 'or switch TLS verification off for a trusted network: ' . $e->getMessage(), 0, $e);
+		}
 		if ($status === null || $status >= 500 || $status === 408 || $status === 429) {
 			return new StoreUnavailableException('S3 request failed: ' . $e->getMessage(), 0, $e);
 		}

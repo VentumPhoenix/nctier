@@ -66,6 +66,8 @@ versions with a suffix such as `-beta.1` are pre-releases.
   tiering run skipped their placeholders, so status counts and the
   disaster-recovery manifest missed them. The run now indexes them again,
   without uploading anything.
+- An S3 server whose TLS certificate Nextcloud does not trust was reported
+  as offline. The error now says so and how to import the certificate.
 - Asking an unreachable SFTP server for its host key left a PHP notice in
   the log next to the error shown on the admin page.
 - A tiering run failed with an exception when the store marker did not

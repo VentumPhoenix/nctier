@@ -219,6 +219,42 @@ final class StoreContractTest extends TestCase {
 		$store->deleteUnreferenced($key);
 	}
 
+	/**
+	 * With TLS verification on, an S3 server is accepted only with a
+	 * certificate Nextcloud trusts (design §5.6): here one from a private CA
+	 * imported with occ security:certificates:import, as for a NAS with a
+	 * self-made certificate.
+	 */
+	public function testS3OverHttpsUsesNextcloudsTrustedCertificates(): void {
+		[, $key, $secret] = self::S3;
+		$this->s3(''); // the bucket exists
+		$prefix = 'contract-' . bin2hex(random_bytes(5));
+
+		$untrusted = new S3Store('https://s3-tls', 'us-east-1', 'nctier-test', $prefix, $key, $secret, true, true, null, 10);
+		try {
+			$untrusted->ping();
+			self::fail('A certificate nobody trusts must be refused');
+		} catch (StoreUnavailableException $e) {
+			self::fail('An untrusted certificate is not an offline NAS: ' . $e->getMessage());
+		} catch (StoreException $e) {
+			self::assertStringContainsString('certificate', $e->getMessage());
+		}
+
+		$trusted = \OCP\Server::get(\OCA\NcTier\Store\StoreFactory::class)->create(new \OCA\NcTier\Store\StoreConfig('s3', [
+			'endpoint' => 'https://s3-tls', 'bucket' => 'nctier-test', 'prefix' => $prefix,
+			'accessKey' => $key, 'secretKey' => $secret, 'pathStyle' => true, 'verifyTls' => true,
+		]));
+		$trusted->ping();
+		$trusted->initializeLayout();
+		[$path, $content] = $this->localFile(100_000);
+		$objectKey = ObjectPaths::newKey();
+		$result = $trusted->upload($objectKey, new UploadSource($path, strlen($content)));
+		$trusted->verify($objectKey, strlen($content), $result->sha256, $result->md5, true);
+		$trusted->deleteUnreferenced($objectKey);
+
+		(new S3Store('https://s3-tls', 'us-east-1', 'nctier-test', $prefix, $key, $secret, true, false, null, 10))->ping();
+	}
+
 	public function testSftpVerificationModeCanBeForced(): void {
 		[$path, $content] = $this->localFile(100_000);
 		[$host, $port, $user, $password] = self::SFTP_SHELL;
