@@ -67,6 +67,19 @@ final class WebDavTest extends IntegrationTestCase {
 		self::assertTrue($content === $this->dav('GET', $uid, 'Holiday/beach.jpg')['body']);
 	}
 
+	public function testReadingQueuesNoRecallWhenRecallOnAccessIsOff(): void {
+		$uid = $this->createUser();
+		$content = self::randomContent(300_000);
+		$file = $this->writeFile($uid, 'a.jpg', $content);
+		$this->age($file);
+		$this->tier();
+		$this->settings->set('recall_on_access', 'no');
+
+		self::assertTrue($content === $this->dav('GET', $uid, 'a.jpg')['body']);
+		self::assertNotContains($file->getId(), Server::get(RecallQueue::class)->due(time() + 60, 1000));
+		$this->assertPlaceholder($this->file($uid, 'a.jpg'));
+	}
+
 	public function testRangeRequestsOnColdFile(): void {
 		$uid = $this->createUser();
 		$content = self::randomContent(1_500_000);

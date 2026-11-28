@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 184 scenarios below, 67 are covered, 21 partial and 96 missing; 44
+Of the 186 scenarios below, 74 are covered, 21 partial and 91 missing; 41
 of the open ones are P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
@@ -43,10 +43,10 @@ Fix them along with the tests.
 1. **§6.3 claims the sweep re-sparsifies dense placeholders.** No code does
    that; §16 lists it as future work. Dense placeholders stay valid but use
    the full size on disk. Fix the design text (or implement it).
-2. **§7.3 step 2 says a corrupt download marks the object *suspect* and
-   alerts the administrator.** `RecallService` only logs a critical message
-   and aborts; the object state is not changed and no notification is sent.
-   Decide which is right, then test it.
+2. **Resolved.** §7.3 step 2 said a corrupt download marks the object
+   *suspect*, but `RecallService` only logged it. A complete read or
+   download with the wrong hash now marks the object missing
+   (`DamagedObjects`), which pauses tiering and GC like an audit finding.
 3. **§15 says unit tests cover "policy, settle logic".** There are none:
    `CandidateFinder`, the time window and the settle check have no unit
    tests.
@@ -112,7 +112,8 @@ Fix them along with the tests.
 | `file_get_contents` verifies SHA-256 | covered | `FailureModesTest::testCorruptObjectIsNeverServedInFull` | |
 | `hash` uses the stored checksums, other algorithms hash the stream | covered | `LifecycleTest::testHashOfColdFileUsesStoredChecksum` | |
 | `getLocalFile` recalls and returns real content | covered | `LifecycleTest::testGetLocalFileReturnsRealContent` | |
-| `getLocalFile` with the cache budget exhausted returns a verified temporary copy, which is cleaned up | missing | | P2 |
+| `getLocalFile` when the file cannot be brought back returns a verified temporary copy | covered | `RecallTest::testRecallNeedsFreeSpaceAndLeavesThePlaceholderAlone` | |
+| Temporary copies from `getLocalFile` are cleaned up | missing | | P3 |
 | `copy` of a file is copy-on-write | covered | `NextcloudFeaturesTest::testCopyIsCopyOnWrite` | |
 | `copy` of a folder with nested cold files | covered | `NextcloudFeaturesTest::testCopyOfFolderWithColdFiles` | |
 | `copyFromStorage` from another Local-backed storage (other user's home, group folder, Local external storage) stays a sparse placeholder | missing | | P1 |
@@ -159,14 +160,15 @@ Fix them along with the tests.
 | Scenario | Status | Test or gap | Prio |
 |---|---|---|---|
 | Recall restores exact content, metadata unchanged | covered | `LifecycleTest::testRecallAndEvictAgainWithoutNewUpload` | |
-| Not enough free space: recall refused, placeholder intact | missing | tests use `min_free_mib = 0` | P1 |
-| Cache budget exhausted: background recall skipped, file still readable | missing | | P2 |
+| Not enough free space: recall refused, placeholder intact, `disk-low` problem, appends refused, reads keep working | covered | `RecallTest::testRecallNeedsFreeSpaceAndLeavesThePlaceholderAlone` | |
+| Cache budget exhausted: background recall skipped, file still readable | covered | `RecallTest::testOverTheCacheBudgetFilesAreReadButNotBroughtBack` | |
 | Corrupt download: aborted, placeholder intact, no temp file | covered | `FailureModesTest::testCorruptObjectIsNeverServedInFull` | |
-| Corrupt download: object marked suspect, administrator alerted | missing | not implemented, see "Found while writing this list" 2 | P1 |
-| Placeholder replaced or changed during the download: recall aborts, new content kept | missing | | P1 |
+| Damaged object found by a recall or a full read: marked missing, health problem, tiering paused, audit names the file; repaired from a snapshot, everything resumes | covered | `RecallTest::testDamagedObjectPausesTieringUntilItIsRepaired` | |
+| A download that ends early is not treated as damage | covered | `ObjectReadStreamTest::testTruncatedObjectFails` | |
+| File overwritten, or replaced by another cold file, during the download: recall aborts, what is there now is kept | covered | `RecallTest::testFileChangedDuringTheDownloadIsLeftAlone` | |
 | Crash at `recall.downloaded`, `recall.after_rename` | covered | `FailureModesTest::testCrashDuringRecallLeavesPlaceholder`, `ModelBasedTest` | |
 | Recall queue: retries with growing delays, entries survive an offline NAS | missing | | P2 |
-| `recall_on_access = no`: reading does not queue a recall | missing | | P2 |
+| `recall_on_access = no`: reading does not queue a recall | covered | `WebDavTest::testReadingQueuesNoRecallWhenRecallOnAccessIsOff` | |
 
 ## §8 Policy
 
