@@ -17,6 +17,7 @@ use OCA\NcTier\Controller\AdminController;
 use OCA\NcTier\Db\RecallQueue;
 use OCA\NcTier\Service\ManifestService;
 use OCA\NcTier\Service\StoreIdentity;
+use OCA\NcTier\Store\Sftp\SftpStore;
 use OCA\NcTier\Store\StoreConfig;
 use OCA\NcTier\Store\StoreException;
 use OCP\BackgroundJob\IJob;
@@ -104,6 +105,56 @@ final class AdministrationTest extends IntegrationTestCase {
 		self::assertSame('secret-1', $this->stores->config()->string('password'));
 		self::assertSame('nas2', $this->stores->config()->string('host'));
 		self::assertSame('***', $controller->status()->getData()['store']['options']['password']);
+	}
+
+	public function testStoreEndpointsOfTheAdminPage(): void {
+		$controller = Server::get(AdminController::class);
+
+		$fingerprint = $controller->hostKey('sftp-shell', 2222)->getData()['fingerprint'] ?? null;
+		self::assertSame(SftpStore::probeHostKey('sftp-shell', 2222, 10), $fingerprint);
+		self::assertSame(400, $controller->hostKey('sftp-shell', 2299)->getStatus(), 'No server there');
+
+		$test = $controller->testStore()->getData();
+		self::assertTrue($test['ok'], (string)($test['error'] ?? ''));
+		self::assertContains('Store marker matches', $test['steps']);
+
+		$uid = $this->createUser();
+		$this->age($this->writeFile($uid, 'a.jpg', self::randomContent(200_000)));
+		self::assertGreaterThanOrEqual(1, $controller->dryRun()->getData()['candidates']);
+		$this->assertNotPlaceholder($this->file($uid, 'a.jpg'));
+
+		// A new, empty location is initialised from the page.
+		$fresh = '/srv/nas/fresh-' . bin2hex(random_bytes(4));
+		mkdir($fresh, 0770, true);
+		$this->storeDir = $fresh;
+		$this->stores->saveConfig(new StoreConfig('local', ['path' => $fresh]));
+		$this->settings->setStoreId(null);
+		$storeId = $controller->initStore()->getData()['storeId'] ?? null;
+		self::assertIsString($storeId);
+		self::assertSame($storeId, $this->settings->storeId());
+		self::assertFileExists($fresh . '/nctier.json');
+
+		// Key pairs only make sense for SFTP; the private key replaces the password.
+		self::assertSame(400, $controller->keyPair()->getStatus());
+		$controller->saveStore('sftp', ['host' => 'sftp-shell', 'port' => '2222', 'user' => 'nas', 'password' => 'nas-password', 'hostKey' => (string)$fingerprint]);
+		$public = $controller->keyPair()->getData()['publicKey'] ?? '';
+		self::assertStringStartsWith('ssh-rsa ', $public);
+		self::assertStringContainsString('PRIVATE KEY', $this->stores->config()->string('privateKey'));
+		self::assertSame('', $this->stores->config()->string('password'));
+	}
+
+	public function testStoreCredentialsAreEncryptedInTheDatabase(): void {
+		$this->stores->saveConfig(new StoreConfig('sftp', ['host' => 'nas', 'user' => 'u', 'password' => 'plain-secret-1234', 'hostKey' => 'SHA256:x']));
+
+		$qb = Server::get(\OCP\IDBConnection::class)->getQueryBuilder();
+		$qb->select('configvalue')->from('appconfig')
+			->where($qb->expr()->eq('appid', $qb->createNamedParameter('nctier')))
+			->andWhere($qb->expr()->eq('configkey', $qb->createNamedParameter('store_config')));
+		$raw = (string)$qb->executeQuery()->fetchOne();
+
+		self::assertNotSame('', $raw);
+		self::assertStringNotContainsString('plain-secret-1234', $raw, 'The password must not be readable in the database');
+		self::assertSame('plain-secret-1234', $this->stores->config()->string('password'));
 	}
 
 	public function testBackgroundJobsRun(): void {

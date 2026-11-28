@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 195 scenarios below, 150 are covered, 11 partial and 34 missing;
+Of the 195 scenarios below, 156 are covered, 11 partial and 28 missing;
 none of the open ones is P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
@@ -139,7 +139,7 @@ Fix them along with the tests.
 | ... into a group folder | missing | needs the groupfolders app | P2 |
 | `copyFromStorage` from a non-Local storage (stream copy) | missing | | P3 |
 | `rename`/move keeps placeholder and file id | covered | `NextcloudFeaturesTest::testMoveKeepsPlaceholderAndFileId` | |
-| `moveFromStorage` between users (`occ files:transfer-ownership`) | missing | | P2 |
+| `moveFromStorage` between users (`occ files:transfer-ownership`) keeps placeholders and objects | covered | `NextcloudFeaturesTest::testTransferOwnershipMovesColdFilesAsTheyAre` | |
 | Versions: copy before overwrite, rollback | covered | `NextcloudFeaturesTest::testOverwriteKeepsOldContentAsVersionAndRollbackWorks` | |
 | Trash bin: delete and restore | covered | `NextcloudFeaturesTest::testDeleteToTrashAndRestore` | |
 | `View::fopen` failing does not remove the file-cache entry | covered | `FailureModesTest::testOfflineStoreFailsCleanlyAndKeepsEverything` | |
@@ -313,9 +313,9 @@ Fix them along with the tests.
 | Scenario | Status | Test or gap | Prio |
 |---|---|---|---|
 | `status`, `saveSettings` validation, `saveStore` keeps and masks secrets | covered | `AdministrationTest::testAdminEndpoints` | |
-| `testStore`, `hostKey`, `keyPair`, `initStore`, `dryRun` endpoints | missing | | P2 |
+| `testStore`, `hostKey`, `keyPair`, `initStore`, `dryRun` endpoints | covered | `AdministrationTest::testStoreEndpointsOfTheAdminPage` | |
 | A non-admin user gets 403 from every endpoint, nothing changes, and without a login nothing is answered | covered | `WebDavTest::testAdminApiIsForAdministratorsOnly` | |
-| Store credentials are stored encrypted, not in plain text | missing | | P2 |
+| Store credentials are stored encrypted, not in plain text | covered | `AdministrationTest::testStoreCredentialsAreEncryptedInTheDatabase` | |
 | Admin page in a browser (`js/admin.js`) | missing | | P3 |
 
 ## §13 Nextcloud features
@@ -327,9 +327,9 @@ Fix them along with the tests.
 | Range requests over HTTP | covered | `WebDavTest::testRangeRequestsOnColdFile` | |
 | Shares and public links | covered | `WebDavTest::testSharesAndPublicLinksServeColdFiles` | |
 | `occ files:scan` leaves cold files untouched | covered | `NextcloudFeaturesTest::testFilesScanLeavesColdFilesUntouched` | |
-| Quota unchanged by tiering | missing | | P2 |
-| Chunked upload (WebDAV chunking v2) over a cold file | missing | | P2 |
-| A share recipient writes to a shared cold file | missing | | P2 |
+| Quota unchanged by tiering, and still enforced | covered | `WebDavTest::testQuotaIsUnchangedByTiering` | |
+| Chunked upload (WebDAV chunking v2) over a cold file; the old content stays a version | covered | `WebDavTest::testChunkedUploadOverAColdFile` | |
+| A share recipient writes to a shared cold file; the owner keeps the old content as a version | covered | `WebDavTest::testShareRecipientSavesASharedColdFile` | |
 | Group folders serve placeholders that were moved there | missing | | P2 |
 | End-to-end encrypted files are excluded by the default MIME filter | missing | | P3 |
 | Server-side encryption enabled after files went cold: tiering stops, also with `--force`, the problem is shown, tiering resumes once it is off | covered | `EnvironmentChecksTest::testTieringStopsWhileServerSideEncryptionIsEnabled` (encryption flag only) | |

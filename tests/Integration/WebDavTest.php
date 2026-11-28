@@ -199,6 +199,80 @@ final class WebDavTest extends IntegrationTestCase {
 		$this->assertNotPlaceholder($this->file($uid, 'a.jpg'));
 	}
 
+	/**
+	 * Desktop clients upload large files in chunks (WebDAV chunking v2). A
+	 * chunked upload over a cold file replaces it; the old content stays as
+	 * a version.
+	 */
+	public function testChunkedUploadOverAColdFile(): void {
+		$uid = $this->createUser();
+		$this->loginAsUser($uid);
+		$old = self::randomContent(300_000);
+		$this->coldFile($uid, 'big.jpg', $old);
+		$this->logout();
+		$new = self::randomContent(2_500_000);
+		$upload = self::BASE . '/remote.php/dav/uploads/' . rawurlencode($uid) . '/web-file-upload-' . bin2hex(random_bytes(8));
+		$destination = self::BASE . '/remote.php/dav/files/' . rawurlencode($uid) . '/big.jpg';
+
+		self::assertSame(201, $this->request('MKCOL', $upload, $uid, null, ['Destination' => $destination])['status']);
+		foreach (str_split($new, 1_000_000) as $i => $chunk) {
+			self::assertSame(201, $this->request('PUT', $upload . '/' . ($i + 1), $uid, $chunk, ['Destination' => $destination, 'OC-Total-Length' => (string)strlen($new)])['status']);
+		}
+		$moved = $this->request('MOVE', $upload . '/.file', $uid, null, ['Destination' => $destination, 'OC-Total-Length' => (string)strlen($new)]);
+		self::assertContains($moved['status'], [201, 204], $moved['body']);
+
+		self::assertTrue($new === $this->dav('GET', $uid, 'big.jpg')['body']);
+		$this->assertNotPlaceholder($this->file($uid, 'big.jpg'));
+		$this->loginAsUser($uid);
+		self::assertTrue($this->hasVersionWith($uid, 'big.jpg', $old), 'The old content must stay as a version');
+	}
+
+	/**
+	 * A recipient with edit rights saves a shared cold file.
+	 */
+	public function testShareRecipientSavesASharedColdFile(): void {
+		$owner = $this->createUser();
+		$recipient = $this->createUser();
+		$old = self::randomContent(300_000);
+		$this->coldFile($owner, 'shared.jpg', $old);
+		$this->loginAsUser($owner);
+		$shares = Server::get(IShareManager::class);
+		$share = $shares->newShare();
+		$share->setNode($this->file($owner, 'shared.jpg'))->setShareType(IShare::TYPE_USER)->setSharedWith($recipient)
+			->setSharedBy($owner)->setPermissions(Constants::PERMISSION_READ | Constants::PERMISSION_UPDATE);
+		$shares->createShare($share);
+		$this->logout();
+
+		self::assertSame(204, $this->dav('PUT', $recipient, 'shared.jpg', 'saved by the recipient')['status']);
+
+		self::assertSame('saved by the recipient', $this->dav('GET', $owner, 'shared.jpg')['body']);
+		$this->assertNotPlaceholder($this->file($owner, 'shared.jpg'));
+		$this->loginAsUser($owner);
+		self::assertTrue($this->hasVersionWith($owner, 'shared.jpg', $old), 'The owner keeps the old content as a version');
+	}
+
+	/**
+	 * Tiering does not change how much of their quota a user uses, and a user
+	 * at their quota can still read cold files.
+	 */
+	public function testQuotaIsUnchangedByTiering(): void {
+		$uid = $this->createUser();
+		// The first login copies the skeleton files; the quota leaves 4.5 MB on top.
+		$this->props($uid, '');
+		$user = Server::get(IUserManager::class)->get($uid);
+		$user->setQuota((string)((int)$this->quota($uid)['used'] + 4_500_000));
+		$this->writeFile($uid, 'a.jpg', $content = self::randomContent(2_000_000));
+		$this->age($this->file($uid, 'a.jpg'));
+		$before = $this->quota($uid);
+
+		$this->tier();
+
+		$this->assertPlaceholder($this->file($uid, 'a.jpg'));
+		self::assertSame($before, $this->quota($uid));
+		self::assertTrue($content === $this->dav('GET', $uid, 'a.jpg')['body']);
+		self::assertSame(507, $this->dav('PUT', $uid, 'too-much.jpg', self::randomContent(4_000_000))['status'], 'The quota still counts the cold file');
+	}
+
 	public function testReadingQueuesNoRecallWhenRecallOnAccessIsOff(): void {
 		$uid = $this->createUser();
 		$content = self::randomContent(300_000);
@@ -328,6 +402,40 @@ final class WebDavTest extends IntegrationTestCase {
 	 * caches), so clear it the way an administrator would: with a successful
 	 * occ nctier:store:test.
 	 */
+	/**
+	 * Does an older version of the file hold exactly $content?
+	 */
+	private function hasVersionWith(string $uid, string $path, string $content): bool {
+		$user = Server::get(IUserManager::class)->get($uid);
+		$versions = Server::get(IVersionManager::class);
+		$current = $this->file($uid, $path);
+		foreach ($versions->getVersionsForFile($user, $current) as $version) {
+			// Nextcloud lists the current content as a version, too.
+			if ((int)$version->getRevisionId() === $current->getMTime()) {
+				continue;
+			}
+			$handle = $versions->read($version);
+			if (is_resource($handle) && stream_get_contents($handle) === $content) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Used and available bytes as WebDAV reports them for the user's root.
+	 *
+	 * @return array{used: string, available: string}
+	 */
+	private function quota(string $uid): array {
+		$body = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:quota-used-bytes/><d:quota-available-bytes/></d:prop></d:propfind>';
+		$response = $this->dav('PROPFIND', $uid, '', $body, ['Depth' => '0', 'Content-Type' => 'application/xml']);
+		self::assertSame(207, $response['status']);
+		preg_match('#<d:quota-used-bytes>(\d+)</d:quota-used-bytes>#', $response['body'], $used);
+		preg_match('#<d:quota-available-bytes>(-?\d+)</d:quota-available-bytes>#', $response['body'], $available);
+		return ['used' => $used[1] ?? '', 'available' => $available[1] ?? ''];
+	}
+
 	private function nasIsBack(): void {
 		$this->stores->markUp();
 		$this->occ('nctier:store:test');

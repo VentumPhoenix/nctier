@@ -91,6 +91,35 @@ final class NextcloudFeaturesTest extends IntegrationTestCase {
 		$this->assertPlaceholder($this->file($owner, 'shared.jpg'));
 	}
 
+	/**
+	 * `occ files:transfer-ownership` moves every file into another user's
+	 * home: cold files move as placeholders and keep their objects.
+	 */
+	public function testTransferOwnershipMovesColdFilesAsTheyAre(): void {
+		$this->settings->set('gc_retention_days', '0');
+		$from = $this->createUser();
+		$to = $this->createUser();
+		$content = self::randomContent(300_000);
+		$original = $this->coldFile($from, 'Photos/a.jpg', $content);
+		$this->logout();
+
+		$this->occ('files:transfer-ownership', $from, $to);
+
+		$moved = null;
+		foreach ($this->userFolder($to)->getDirectoryListing() as $node) {
+			if (stripos($node->getName(), 'transferred from') === 0 && $node instanceof \OCP\Files\Folder && $node->nodeExists('Photos/a.jpg')) {
+				$moved = $node->get('Photos/a.jpg');
+			}
+		}
+		self::assertInstanceOf(\OCP\Files\File::class, $moved);
+		self::assertTrue($this->assertPlaceholder($moved)->sameObjectAs($original), 'Moved as a placeholder, not downloaded');
+		self::assertSame($content, $moved->getContent());
+		for ($i = 0; $i < 2; $i++) {
+			[, $gc] = $this->sweepAndCollect();
+			self::assertSame(0, $gc->trashed);
+		}
+	}
+
 	public function testMoveKeepsPlaceholderAndFileId(): void {
 		$uid = $this->createUser();
 		$content = self::randomContent(300_000);
