@@ -94,6 +94,35 @@ final class GarbageCollectionTest extends IntegrationTestCase {
 		self::assertFileExists($this->objectPath($placeholder));
 	}
 
+	/**
+	 * Timestamps have one-second resolution. A reference made in the same
+	 * second as the object was last found unreferenced may have come after
+	 * it: the object is kept (design §9.1). The check is the conditional
+	 * update that starts trashing, so it holds against a race too.
+	 */
+	public function testReferenceInTheSameSecondKeepsTheObject(): void {
+		$uid = $this->createUser();
+		$gone = $this->coldFile($uid, 'gone.jpg');
+		$this->deletePermanently($uid, 'gone.jpg');
+		$this->sweepAndCollect();
+		$row = $this->object($gone);
+
+		\OCA\NcTier\Service\FaultInjector::onNext('gc.candidate', function () use ($gone): void {
+			$object = $this->object($gone);
+			$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+			$qb->update('nctier_objects')
+				->set('last_ref_at', $qb->createNamedParameter((int)$object->unreferencedSince, \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT))
+				->where($qb->expr()->eq('id', $qb->createNamedParameter($object->id, \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT)))
+				->executeStatement();
+		});
+		[, $gc] = $this->sweepAndCollect();
+
+		self::assertSame(0, $gc->trashed, 'Same second: the order is unknown, so the object stays');
+		self::assertSame(ObjectState::PRESENT, $this->object($gone)->state);
+		self::assertFileExists($this->objectPath($gone));
+		self::assertNotNull($row->unreferencedSince);
+	}
+
 	public function testRetentionPeriodIsRespected(): void {
 		$this->settings->set('gc_retention_days', '30');
 		$uid = $this->createUser();

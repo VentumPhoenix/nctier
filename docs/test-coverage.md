@@ -16,9 +16,9 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 196 scenarios below, 186 are covered, 1 partial and 9 missing;
-none of the open ones is P1. The §14 table only refers back to rows elsewhere
-and is not counted.
+Of the 197 scenarios below, 192 are covered, none is partial and 5 are
+missing; none of the open ones is P1. The §14 table only refers back to
+rows elsewhere and is not counted.
 
 ## Read this first
 
@@ -81,6 +81,11 @@ Fix them along with the tests.
 10. **Resolved.** §7.2 says that over the cache budget the least recently
     used files go first; the code went by file id. It also counted rows of
     files deleted since the last sweep towards the budget.
+11. **Resolved, database corruption.** Running the suite on SQLite showed
+    that the sweep opened `nextcloud.db` while walking the data directory.
+    Closing it released the sweeping process's own SQLite locks, and the
+    database got corrupted by concurrent web requests. Files at the top of
+    the data directory are no longer opened.
 
 ---
 
@@ -113,7 +118,7 @@ Fix them along with the tests.
 | Unreachable server is reported as unavailable | covered | `StoreContractTest::testUnreachableServersAreUnavailable` | |
 | Wrong credentials (SFTP password or key, S3 secret) give a clear error and are not treated as "offline" | covered | `StoreContractTest::testWrongCredentialsAreNotMistakenForAnOfflineNas` | |
 | SFTP connection drops in the middle of an upload (no object left) or a read (fails short, not taken for damage, next read works) | covered | `StoreContractTest::testSftpConnectionDropInTheMiddleOfATransfer` (dropping TCP proxy) | |
-| S3 with TLS verification on, using Nextcloud's trusted certificates | missing | tests use plain HTTP | P2 |
+| S3 with TLS verification on: an untrusted certificate is refused as a configuration error, a CA imported into Nextcloud is honoured, verification can be switched off | covered | `StoreContractTest::testS3OverHttpsUsesNextcloudsTrustedCertificates` (Caddy with its own CA in front of RustFS) | |
 | SFTP verification setting forced to remote hash or read-back | covered | `StoreContractTest::testSftpVerificationModeCanBeForced` | |
 | Foreign instance's marker refused | covered | `AdministrationTest::testStoreMarkerOfAnotherInstanceIsRefused` | |
 | Non-empty directory without marker not adopted | covered | `AdministrationTest::testNonEmptyDirectoryIsNotAdopted` | |
@@ -245,9 +250,10 @@ Fix them along with the tests.
 | Sweep covers Local external storage roots | covered | `ExternalStorageTest` | |
 | Sweep follows symlinks with `localstorage.allowsymlinks`, with loop protection | covered | `SweepCompletenessTest::testSweepFollowsSymlinksWhenNextcloudDoesAndSurvivesLoops` | |
 | Sweep skips Nextcloud's own `appdata_<instanceid>` only; a user called `appdata_*` is swept | covered | `SweepCompletenessTest::testHomeOfAUserNamedLikeAppDataIsSwept` | |
+| Sweep never opens files at the top of the data directory (the SQLite database) | covered | `SweepCompletenessTest::testFilesAtTheTopOfTheDataDirectoryAreNeverOpened`, and the whole suite on SQLite | |
 | Lost database rows rebuilt by the sweep, nothing deleted afterwards | covered | `GarbageCollectionTest::testLostDatabaseRowsAreRebuiltBySweep` | |
 | A copy-on-write during GC, before or while the object is trashed, wins: the object stays or comes straight back | covered | `ConcurrencyTest::testCopyMadeWhileGarbageCollectionTrashesTheObjectWins` | |
-| Same-second events are treated as "keep" | partial | `GcPolicyTest` (unit) only | P2 |
+| Same-second events are treated as "keep", also in the conditional update that starts trashing | covered | `GcPolicyTest`, `GarbageCollectionTest::testReferenceInTheSameSecondKeepsTheObject` | |
 | User deleted: their objects are collected after retention, nobody else's | covered | `SweepCompletenessTest::testObjectsOfADeletedUserAreCollected` | |
 | Audit: missing object suspends GC and tiering; found again resumes | covered | `GarbageCollectionTest::testAuditFindsMissingObjectsAndSuspendsGarbageCollection`, `testTieringPausesWhileObjectsAreMissing` | |
 | Audit: object with the wrong size is treated as missing | covered | `SweepCompletenessTest::testAuditTreatsAnObjectOfTheWrongSizeAsMissing` | |
@@ -324,7 +330,7 @@ Fix them along with the tests.
 | `testStore`, `hostKey`, `keyPair`, `initStore`, `dryRun` endpoints | covered | `AdministrationTest::testStoreEndpointsOfTheAdminPage` | |
 | A non-admin user gets 403 from every endpoint, nothing changes, and without a login nothing is answered | covered | `WebDavTest::testAdminApiIsForAdministratorsOnly` | |
 | Store credentials are stored encrypted, not in plain text | covered | `AdministrationTest::testStoreCredentialsAreEncryptedInTheDatabase` | |
-| Admin page in a browser (`js/admin.js`) | missing | | P3 |
+| Admin page in a browser (`js/admin.js`) | missing | the endpoints behind it are tested; the page itself is in "Manual checks" | P3 |
 
 ## §13 Nextcloud features
 
@@ -369,13 +375,13 @@ Each row of the design's failure table, and where it is covered above.
 | Model-based random test of user and tiering operations with faults, lost index, NAS offline | covered | `ModelBasedTest` (one user, one process) | |
 | Concurrency: a client uploads over WebDAV while the file is evicted, or downloads it while it is recalled (another process) | covered | `WebDavTest::testUploadDuringAnEvictionWins`, `testDownloadDuringARecallGetsTheRightBytes` | |
 | Concurrency: GC while a copy-on-write creates a reference | covered | `ConcurrencyTest::testCopyMadeWhileGarbageCollectionTrashesTheObjectWins` | |
-| Several users in the model test, with shares between them | missing | | P2 |
+| Several users in the model test, with shares between them | covered | `ModelBasedTest` (a second user copies out of a share and deletes the copies) | |
 | Files larger than 4 GiB: placeholder format, sparse placeholder, range reads and seeking past 32 bits | covered | `LargeFileTest` (no data moved); a full transfer is in "Manual checks" | |
 | Many files: pagination, sweep duration and memory | missing | | P2 |
 | Special file names: Unicode, spaces, quotes, very long names, through tier, copy, read, recall and sweep | covered | `LifecycleTest::testUnusualFileNamesGoThroughTheWholeLifecycle` | |
-| PostgreSQL and SQLite as database | missing | integration tests use MariaDB only | P2 |
-| Without Redis (APCu only, or no distributed cache) | missing | breaker and locking with other caches | P2 |
-| Integration tests on PHP other than 8.3 | missing | unit tests run on 8.1–8.4 | P3 |
+| PostgreSQL and SQLite as database | covered | the whole integration suite in CI (`dev/docker-compose.postgres.yml`, `dev/docker-compose.sqlite.yml`) | |
+| Without Redis (APCu only): database locking; the web server's breaker closes with the admin page's connection test | covered | the whole integration suite in CI (`dev/docker-compose.no-redis.yml`) | |
+| Integration tests on PHP other than 8.3 | missing | the official Nextcloud 31 image has PHP 8.3 only; unit tests run on 8.1–8.4 | P3 |
 | Upgrade from one nctier version to the next (migrations, settings kept) | missing | needs a second release first | P2 |
 
 ## Manual checks before real use
@@ -394,3 +400,5 @@ with a ZFS snapshot of the NAS dataset and an independent backup:
 - one video larger than 4 GiB through tiering, playback with seeking, and a
   recall
 - `occ nctier:recall --all` and disabling the app, on a test instance
+- the admin page: save the NAS connection, confirm the host key, generate a
+  key pair, test the connection, initialise the store, run a dry run
