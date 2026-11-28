@@ -246,6 +246,12 @@ Libraries: Nextcloud 31 bundles `aws/aws-sdk-php` 3.369 and
 `phpseclib/phpseclib` 2.0.48; nctier uses those, behind its own `RemoteStore`
 interface, so a future server upgrade only affects two adapter classes.
 
+The test suite runs against an OpenSSH server with shell access, a chrooted
+SFTP-only server, and RustFS as the S3-compatible server. MinIO no longer
+publishes community container images, so it is not part of the test matrix
+and is no longer a natural recommendation for a NAS. On TrueNAS, SFTP is the
+simplest and best-verified option.
+
 ---
 
 ## 6. The storage wrapper
@@ -454,11 +460,15 @@ An object is referenced if any of these holds:
 
 - a placeholder anywhere in the data directory, or in a Local external storage,
   names it
-- a CACHED index row names it
+- any index row names it — CACHED rows always, COLD rows until the sweep has
+  checked them (§9.2)
 - its `last_ref_at` is recent
 
 Placeholders are the authority (P3). Index rows only add references, they
 never remove any.
+
+Timestamps have one-second resolution. Whenever two events fall into the
+same second, the rules treat their order as unknown and keep the object.
 
 ### 9.2 Sweep
 
@@ -469,27 +479,44 @@ A sweep walks every location where placeholders can exist:
 - all Local external storage roots
 
 For each file of at least 64 KiB, it reads the first bytes and parses any
-placeholder header. Objects it finds get `last_seen_sweep = sweep id`. The
-sweep also re-indexes placeholders the index does not know about, inserting
-missing object rows (needed after a database restore) and removing stale index
-rows.
+placeholder header. Objects it finds get `last_seen_sweep = sweep id`. Missing
+object rows are inserted (needed after a database restore), and objects that
+garbage collection had already moved towards deletion are flagged for
+restoration.
 
-A sweep is **complete** only if every root was walked without errors and no
-damaged placeholder was found. Otherwise it is incomplete, and incomplete
-sweeps never lead to deletions. When `localstorage.allowsymlinks` is enabled,
-the sweep follows symlinks with loop protection.
+The index then serves as an independent second source. For every COLD row
+whose object the sweep did not see, the file is checked directly:
+
+- **not a placeholder any more** (deleted or overwritten): the row is stale
+  and removed
+- **still a placeholder for that object**: the sweep missed a location, so it
+  counts as incomplete
+- **outside a home folder**: cannot be checked, so the row is kept, which
+  keeps the object referenced
+
+A sweep is **complete** only if every root was walked without errors, every
+storage location could be resolved, and no damaged placeholder was found.
+Incomplete sweeps never lead to deletions. When `localstorage.allowsymlinks`
+is enabled, the sweep follows symlinks with loop protection.
+
+Temporary files of nctier (`.<name>.nctier-<hex>.part`) older than a day are
+removed on the way. Files preserving a concurrent writer's content
+(`.nctier-restore-*`) are never removed automatically.
 
 ### 9.3 Deletion rule
 
 After a complete sweep *S*, an object is moved to remote trash only if all of
 these hold:
 
-1. a previous complete sweep already found it unreferenced, at least
-   *retention* (default 30 days) before *S* started
+1. an earlier complete sweep (a different sweep, recorded as
+   `unreferenced_sweep`) already found it unreferenced, at least *retention*
+   (default 30 days) before *S* started
 2. *S* did not see it either
-3. there are no CACHED rows for it
+3. no index row refers to it
 4. `last_ref_at` is older than the first unreferenced sighting
 5. GC is not suspended (see below)
+
+Even with a retention of zero, two different sweeps are required.
 
 The transition is a conditional database update (`present → trashing` only if
 the conditions still hold). Every operation that creates a reference — a
