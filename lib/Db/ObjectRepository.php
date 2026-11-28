@@ -390,10 +390,11 @@ class ObjectRepository {
 	/**
 	 * @return list<ObjectRow>
 	 */
-	public function findNeedingRestore(int $limit): array {
+	public function findNeedingRestore(string $storeId, int $limit): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')->from(self::TABLE)
-			->where($qb->expr()->eq('needs_restore', $qb->createNamedParameter(1, IQueryBuilder::PARAM_INT)))
+			->where($qb->expr()->eq('store_id', $qb->createNamedParameter($storeId)))
+			->andWhere($qb->expr()->eq('needs_restore', $qb->createNamedParameter(1, IQueryBuilder::PARAM_INT)))
 			->orderBy('id', 'ASC')
 			->setMaxResults($limit);
 		return $this->many($qb);

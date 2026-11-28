@@ -71,7 +71,7 @@ class GarbageCollector {
 		$report->dryRun = $dryRun;
 		if (!$dryRun) {
 			$this->heartbeat->beat($store);
-			$this->restoreFlagged($store, $report);
+			$this->restoreFlagged($store, $storeId, $report);
 		}
 		$policy = new GcPolicy($this->settings->gcRetentionDays() * 86400, $this->settings->remoteTrashDays() * 86400);
 		$this->trashUnreferenced($store, $storeId, $sweep, $policy, $dryRun, $report);
@@ -85,8 +85,8 @@ class GarbageCollector {
 	/**
 	 * Restore objects that are referenced again (design §9.4).
 	 */
-	public function restoreFlagged(RemoteStore $store, GcReport $report): void {
-		foreach ($this->objects->findNeedingRestore(1000) as $object) {
+	public function restoreFlagged(RemoteStore $store, string $storeId, GcReport $report): void {
+		foreach ($this->objects->findNeedingRestore($storeId, 1000) as $object) {
 			if ($object->state === ObjectState::PRESENT) {
 				$this->objects->markRestored($object->id, $this->time->getTime());
 				continue;
@@ -157,7 +157,7 @@ class GarbageCollector {
 		// A copy-on-write copy may have referenced it while it was being moved.
 		$after = $this->objects->find($object->id);
 		if ($after !== null && $after->needsRestore) {
-			$this->restoreFlagged($store, $report);
+			$this->restoreFlagged($store, $object->storeId, $report);
 		}
 	}
 
