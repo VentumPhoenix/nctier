@@ -137,7 +137,8 @@ and the admin page lists them.
 - **Server lost**: the NAS keeps a daily manifest of all cold files.
   [`tools/nctier-restore.py`](tools/nctier-restore.py) rebuilds a folder
   tree from it, directly on the NAS, without Nextcloud (SFTP and local
-  stores; Python 3 standard library only).
+  stores; Python 3 standard library only). Data the manifest does not name,
+  such as copies and old versions, is restored too, under `_unlisted/`.
 - **Removing nctier**: `occ nctier:recall --all` first. It switches tiering
   off, brings back every cold file (also in the trash bin and in versions)
   and tells you when nothing is left. Update nctier before updating

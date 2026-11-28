@@ -39,6 +39,19 @@ def make_store(root, files, corrupt=(), missing=(), trashed=()):
         handle.write("2026-11-28.jsonl.gz\n")
 
 
+def add_object(root, content, meta=None):
+    """An object the manifest does not name, optionally with its .meta.json."""
+    key = secrets.token_hex(16)
+    directory = os.path.join(root, "objects", key[0:2], key[2:4])
+    os.makedirs(directory, exist_ok=True)
+    with open(os.path.join(directory, key), "wb") as handle:
+        handle.write(content)
+    if meta is not None:
+        with open(os.path.join(directory, key + ".meta.json"), "w") as handle:
+            json.dump(meta, handle)
+    return key
+
+
 def run(*args):
     return subprocess.run([sys.executable, TOOL, *args], capture_output=True, text=True)
 
@@ -86,6 +99,42 @@ class RestoreTest(unittest.TestCase):
         result = run(self.store, self.out)
         self.assertEqual(result.returncode, 1)
         self.assertFalse(os.path.exists(os.path.join(self.temp.name, "escape.jpg")))
+
+    def test_objects_not_in_the_manifest_are_restored_under_unlisted(self):
+        make_store(self.store, [("alice", "files/a.jpg", os.urandom(1000))])
+        copy = os.urandom(3000)
+        add_object(self.store, copy, {"owner": "bob", "path": "/bob/files/Holiday/copy.jpg", "mtime": 1500000000,
+                                      "sha256": hashlib.sha256(copy).hexdigest(), "size": len(copy)})
+        bare = os.urandom(500)
+        key = add_object(self.store, bare)
+        result = run(self.store, self.out)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        restored = os.path.join(self.out, "_unlisted", "bob", "files", "Holiday", "copy.jpg")
+        with open(restored, "rb") as handle:
+            self.assertEqual(handle.read(), copy)
+        self.assertEqual(int(os.path.getmtime(restored)), 1500000000)
+        with open(os.path.join(self.out, "_unlisted", "_unknown_owner", "objects", key), "rb") as handle:
+            self.assertEqual(handle.read(), bare)
+        self.assertIn("2 objects not in the manifest", result.stdout)
+        self.assertIn("0 objects not in the manifest", run(self.store, self.out).stdout, "running again changes nothing")
+
+    def test_manifest_only_leaves_other_objects_alone(self):
+        make_store(self.store, [("alice", "files/a.jpg", os.urandom(1000))])
+        add_object(self.store, os.urandom(100), {"owner": "bob", "path": "/bob/files/x.jpg"})
+        result = run(self.store, self.out, "--manifest-only")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.out, "_unlisted")))
+
+    def test_unlisted_objects_are_verified_and_cannot_escape(self):
+        make_store(self.store, [("alice", "files/a.jpg", os.urandom(1000))])
+        add_object(self.store, os.urandom(100), {"owner": "bob", "path": "/bob/../../../escape.jpg"})
+        add_object(self.store, os.urandom(100), {"owner": "bob", "path": "/bob/files/bad.jpg", "sha256": "0" * 64})
+        result = run(self.store, self.out)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("UNSAFE", result.stderr)
+        self.assertIn("CORRUPT", result.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.temp.name, "escape.jpg")))
+        self.assertFalse(os.path.exists(os.path.join(self.out, "_unlisted", "bob", "files", "bad.jpg")))
 
     def test_refuses_a_directory_that_is_not_a_store(self):
         os.remove(os.path.join(self.store, "nctier.json")) if os.path.exists(os.path.join(self.store, "nctier.json")) else None

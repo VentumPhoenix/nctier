@@ -660,9 +660,15 @@ problem is resolved.
   their object identity; `occ nctier:sweep` rebuilds the index and the object
   table.
 - **Server lost completely** — the store keeps a daily manifest (path, user,
-  size, mtime, SHA-256, object key). `tools/nctier-restore.py` rebuilds a
-  folder tree from a store directory and a manifest. It runs directly on the
-  NAS for SFTP and local stores and needs no Nextcloud.
+  size, mtime, SHA-256, object key) of the cold files the index knows,
+  leaving out files changed since they were tiered. `tools/nctier-restore.py`
+  rebuilds a folder tree from a store directory and a manifest. Then it
+  restores every other object on the store under
+  `_unlisted/<owner>/<path at upload>`, from the object's metadata: copies,
+  old versions and trash bin items of cold files have no manifest entry, and
+  neither have files tiered since the last manifest. So no data on the NAS
+  is left behind. The tool runs directly on the NAS for SFTP and local
+  stores and needs no Nextcloud.
 - **Accidental deletion** — data stays on the NAS for retention plus the
   remote trash period. ZFS snapshots of the NAS dataset are strongly
   recommended as an additional, independent safety net.

@@ -43,6 +43,10 @@ versions with a suffix such as `-beta.1` are pre-releases.
 - The disaster-recovery manifest could list a cold file that was
   overwritten since, and the restore tool then put the old content under
   the file's current name. Such entries are left out now.
+- The restore tool only restored files named in the manifest, which has no
+  entries for copies, old versions and trash bin items of cold files. It now
+  also restores every other object on the store, under `_unlisted/`, at the
+  path it had when it was uploaded.
 - A tiering run failed with an exception when the store marker did not
   match or the store was read-only. It now reports why it did not run.
 
