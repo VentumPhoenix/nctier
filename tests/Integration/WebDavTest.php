@@ -151,6 +151,36 @@ final class WebDavTest extends IntegrationTestCase {
 		$this->assertNotPlaceholder($this->file($uid, 'a.jpg'));
 	}
 
+	/**
+	 * The admin API configures the cold storage, shows its settings and can
+	 * point the app at another store: administrators only.
+	 */
+	public function testAdminApiIsForAdministratorsOnly(): void {
+		$user = $this->createUser();
+		$admin = $this->createUser();
+		Server::get(\OCP\IGroupManager::class)->get('admin')?->addUser(Server::get(IUserManager::class)->get($admin));
+		$api = self::BASE . '/index.php/apps/nctier/api/';
+		$headers = ['OCS-APIREQUEST' => 'true', 'Accept' => 'application/json', 'Content-Type' => 'application/json'];
+		$attack = (string)json_encode(['settings' => ['mode' => 'off'], 'type' => 'local', 'options' => ['path' => '/tmp/elsewhere'], 'host' => 'localhost']);
+		$before = [$this->occ('config:app:get', 'nctier', 'mode'), $this->settings->storeConfigJson()];
+
+		foreach (['GET status', 'POST settings', 'POST store', 'POST store/test', 'POST store/host-key', 'POST store/key-pair', 'POST store/init', 'POST dry-run'] as $endpoint) {
+			[$method, $path] = explode(' ', $endpoint);
+			$body = $method === 'POST' ? $attack : null;
+			$response = $this->request($method, $api . $path, $user, $body, $headers);
+			self::assertSame(403, $response['status'], $endpoint . ' must be refused for a normal user');
+			$anonymous = $this->request($method, $api . $path, null, $body, $headers);
+			// Without a login Nextcloud answers 401 or redirects to the login page.
+			self::assertFalse($anonymous['status'] === 200 && str_starts_with(ltrim($anonymous['body']), '{'), $endpoint . ' must not answer without a login');
+			self::assertStringNotContainsString('selfTest', $anonymous['body']);
+		}
+
+		self::assertSame($before, [$this->occ('config:app:get', 'nctier', 'mode'), $this->settings->storeConfigJson()], 'Nothing may have changed');
+		$response = $this->request('GET', $api . 'status', $admin, null, $headers);
+		self::assertSame(200, $response['status'], 'An administrator gets the status');
+		self::assertStringContainsString('selfTest', $response['body']);
+	}
+
 	public function testReadingQueuesNoRecallWhenRecallOnAccessIsOff(): void {
 		$uid = $this->createUser();
 		$content = self::randomContent(300_000);

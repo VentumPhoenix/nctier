@@ -16,8 +16,8 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 194 scenarios below, 123 are covered, 17 partial and 54 missing;
-2 of the open ones are P1. The §14 table only refers back to rows elsewhere
+Of the 194 scenarios below, 124 are covered, 17 partial and 53 missing;
+1 of the open ones is P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
 ## Read this first
@@ -310,7 +310,7 @@ Fix them along with the tests.
 |---|---|---|---|
 | `status`, `saveSettings` validation, `saveStore` keeps and masks secrets | covered | `AdministrationTest::testAdminEndpoints` | |
 | `testStore`, `hostKey`, `keyPair`, `initStore`, `dryRun` endpoints | missing | | P2 |
-| A non-admin user gets 403 from every endpoint | missing | | P1 |
+| A non-admin user gets 403 from every endpoint, nothing changes, and without a login nothing is answered | covered | `WebDavTest::testAdminApiIsForAdministratorsOnly` | |
 | Store credentials are stored encrypted, not in plain text | missing | | P2 |
 | Admin page in a browser (`js/admin.js`) | missing | | P3 |
 
