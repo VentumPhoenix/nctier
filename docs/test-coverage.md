@@ -16,10 +16,9 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-State on 2026-11-28 (commit `53007d4`): 147 test cases, all green (61 unit,
-81 integration, 5 for the restore tool). Of the 183 scenarios below, 63 are
-covered, 21 partial and 99 missing; 47 of the open ones are P1. The §14
-table only refers back to rows elsewhere and is not counted.
+Of the 184 scenarios below, 67 are covered, 21 partial and 96 missing; 44
+of the open ones are P1. The §14 table only refers back to rows elsewhere
+and is not counted.
 
 ## Read this first
 
@@ -143,10 +142,10 @@ Fix them along with the tests.
 
 | Scenario | Status | Test or gap | Prio |
 |---|---|---|---|
-| No eviction before the settle period has passed | missing | tests use `settle_seconds = 0` | P1 |
-| Object missing or wrong at re-verification: file back to HOT, object marked missing, alert | missing | implemented in `EvictionService`, never tested | P1 |
+| No eviction before the settle period has passed; re-verified right before the swap | covered | `EvictionTest::testNothingIsReplacedBeforeTheUploadHasSettled` | |
+| Object deleted, truncated or with wrong bytes at re-verification: file back to HOT, object marked missing, health problem, tiering paused; way out with `--forget-lost` | covered | `EvictionTest::testUploadLostDuringTheSettlePeriodKeepsTheFileLocal` | |
 | File changed (size or mtime) since upload: back to HOT | covered | `FailureModesTest::testFileChangedAfterUploadStaysLocal` | |
-| Same size and mtime but different content: the SHA-256 check catches it | missing | | P1 |
+| Same size and mtime but different content: the SHA-256 check catches it, the next run uploads the new content | covered | `EvictionTest::testContentChangedWithoutChangingSizeOrMtimeStaysLocal` | |
 | File locked by a writer: eviction skips it this run | missing | | P1 |
 | Writer bypassing locks during the swap: original restored from the open handle, `.nctier-restore-*` kept | missing | `FileSwap` `fstat` branch never runs in a test | P1 |
 | Crash at `evict.temp_created`, `evict.before_rename`, `evict.after_rename` | covered | `FailureModesTest::testCrashBeforeSwapLeavesOriginal`, `testCrashAfterSwapIsCompletedLater` | |
@@ -220,6 +219,7 @@ Fix them along with the tests.
 | User deleted: their objects are collected after retention, nobody else's | missing | | P2 |
 | Audit: missing object suspends GC and tiering; found again resumes | covered | `GarbageCollectionTest::testAuditFindsMissingObjectsAndSuspendsGarbageCollection`, `testTieringPausesWhileObjectsAreMissing` | |
 | Audit: object with the wrong size is treated as missing | missing | | P1 |
+| Audit: a missing object counts as found again only if it verifies (size, and hash where the store can compute it) | covered | `EvictionTest::testUploadLostDuringTheSettlePeriodKeepsTheFileLocal` ("same size, different bytes") | |
 | Audit: unknown objects on the store are reported, never deleted | missing | | P1 |
 | Audit names the affected files | covered | `GarbageCollectionTest::testLostObjectIsForgottenOnlyOnceNothingRefersToIt` | |
 | `--forget-lost` only once nothing refers to the object | covered | `GarbageCollectionTest::testLostObjectIsForgottenOnlyOnceNothingRefersToIt` | |
@@ -312,7 +312,7 @@ Each row of the design's failure table, and where it is covered above.
 
 | Failure | Status | Where |
 |---|---|---|
-| NAS power loss right after upload | missing | settle period and re-verification (§7 Eviction) |
+| NAS power loss right after upload | covered | settle period and re-verification (§7 Eviction) |
 | Upload corrupted in transit | partial | store contract only (§5, §7 Upload) |
 | File modified during upload | partial | store contract only (§7 Upload) |
 | Writer bypassing locks during commit | missing | §7 Eviction |
