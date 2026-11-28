@@ -44,9 +44,10 @@ final class FileSwap {
 	 * ConcurrentModificationException is thrown.
 	 *
 	 * @param array{ino: int, size: int, mtime: int, ctime: int, mode: int} $expected
+	 * @param null|\Closure(): void $afterRename called right after the rename, for fault-injection tests
 	 * @throws ConcurrentModificationException
 	 */
-	public static function replace(string $temp, string $target, array $expected): void {
+	public static function replace(string $temp, string $target, array $expected, ?\Closure $afterRename = null): void {
 		$handle = @fopen($target, 'rb');
 		if ($handle === false) {
 			throw new ConcurrentModificationException('Cannot open ' . $target . ' before replacing it');
@@ -58,6 +59,9 @@ final class FileSwap {
 			}
 			if (!@rename($temp, $target)) {
 				throw new \RuntimeException('Cannot move ' . $temp . ' into place');
+			}
+			if ($afterRename !== null) {
+				$afterRename();
 			}
 			$after = fstat($handle);
 			if ($after === false || (int)$after['size'] !== (int)$before['size'] || (int)$after['mtime'] !== (int)$before['mtime']) {

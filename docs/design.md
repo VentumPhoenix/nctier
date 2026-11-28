@@ -782,9 +782,13 @@ Data safety is only as good as its tests. Four layers:
    rename/copy/move, `files:scan`, DAV size checks — using a local-directory
    store.
 3. **Fault injection**: named fault points in every multi-step operation
-   (`tier.before_rename`, `recall.after_download`, …). Tests crash the
-   operation at each point and assert that recovery converges with no data
-   loss.
+   (`upload.after`, `evict.before_rename`, `evict.swapped`,
+   `recall.downloaded`, `gc.before_trash`, …). Tests crash the operation at
+   each point and assert that recovery converges with no data loss. Tests
+   can also run their own code at a point, so that another party acts at
+   exactly the critical moment: a reader holding the file open, a writer
+   that ignores locks, a client uploading over WebDAV, a copy made while
+   garbage collection trashes the object.
 4. **End-to-end tests over HTTP** (Docker Compose: Nextcloud 31, MariaDB,
    Redis, RustFS as the S3 server, two SFTP servers — one with shell access,
    one SFTP-only). The tests talk to the container's web server the way sync

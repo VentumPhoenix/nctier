@@ -131,7 +131,7 @@ class EvictionService {
 
 			// 6. Atomic swap with post-check.
 			$this->faults->point('evict.before_rename');
-			FileSwap::replace($temp, $physical, $stat);
+			FileSwap::replace($temp, $physical, $stat, fn () => $this->faults->point('evict.swapped'));
 			$temp = null;
 			$this->faults->point('evict.after_rename');
 

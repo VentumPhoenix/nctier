@@ -150,6 +150,7 @@ class GarbageCollector {
 	}
 
 	private function trashOne(RemoteStore $store, ObjectRow $object, SweepReport $sweep, int $unreferencedBefore, string $day, GcReport $report): void {
+		$this->faults->point('gc.candidate');
 		if (!$this->objects->beginTrashing($object, $sweep->runId, $unreferencedBefore)) {
 			return; // referenced again in the meantime
 		}
