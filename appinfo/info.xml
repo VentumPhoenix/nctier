@@ -54,4 +54,8 @@ Nextcloud, its apps and all sync clients keep seeing every file exactly where it
 		<command>OCA\NcTier\Command\Sweep</command>
 		<command>OCA\NcTier\Command\Audit</command>
 	</commands>
+	<settings>
+		<admin>OCA\NcTier\Settings\Admin</admin>
+		<admin-section>OCA\NcTier\Settings\AdminSection</admin-section>
+	</settings>
 </info>

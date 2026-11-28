@@ -1,0 +1,108 @@
+/*
+ * SPDX-FileCopyrightText: 2026 VentumPhoenix
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+#nctier-admin .nctier-warning {
+	border-inline-start: 4px solid var(--color-warning);
+	padding: 8px 12px;
+	margin: 12px 0;
+	background: var(--color-background-hover);
+	max-width: 900px;
+}
+
+#nctier-admin .nctier-card {
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius-large);
+	padding: 12px 16px;
+	margin: 12px 0 24px;
+	max-width: 900px;
+}
+
+#nctier-admin .nctier-card table {
+	border-collapse: collapse;
+}
+
+#nctier-admin .nctier-card td {
+	padding: 2px 16px 2px 0;
+}
+
+#nctier-admin .nctier-problem {
+	color: var(--color-error-text, var(--color-error));
+}
+
+#nctier-admin .nctier-form {
+	max-width: 900px;
+}
+
+#nctier-admin .nctier-form label {
+	display: block;
+	margin: 8px 0;
+}
+
+#nctier-admin .nctier-form input[type="text"],
+#nctier-admin .nctier-form input[type="url"],
+#nctier-admin .nctier-form input[type="password"],
+#nctier-admin .nctier-form input[type="number"],
+#nctier-admin .nctier-form select {
+	display: block;
+	width: 100%;
+	max-width: 480px;
+}
+
+#nctier-admin .nctier-form input[type="time"] {
+	display: inline-block;
+}
+
+#nctier-admin fieldset {
+	border: none;
+	padding: 0;
+	margin: 0;
+}
+
+#nctier-admin .nctier-row label {
+	display: inline-block;
+	margin-inline-end: 24px;
+}
+
+#nctier-admin .nctier-buttons {
+	margin: 12px 0;
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+#nctier-admin .nctier-result {
+	white-space: pre-wrap;
+	background: var(--color-background-dark);
+	border-radius: var(--border-radius);
+	padding: 8px 12px;
+	max-width: 900px;
+	max-height: 400px;
+	overflow: auto;
+}
+
+#nctier-admin #nctier-public-key {
+	width: 100%;
+	max-width: 900px;
+	font-family: monospace;
+}
+
+#nctier-admin .nctier-checks li::before {
+	display: inline-block;
+	width: 1.5em;
+}
+
+#nctier-admin .nctier-checks li.ok::before {
+	content: "✓";
+	color: var(--color-success);
+}
+
+#nctier-admin .nctier-checks li.warning::before {
+	content: "!";
+	color: var(--color-warning);
+}
+
+#nctier-admin .nctier-checks li.error::before {
+	content: "✗";
+	color: var(--color-error);
+}
