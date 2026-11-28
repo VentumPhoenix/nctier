@@ -194,6 +194,88 @@ final class FailureModesTest extends IntegrationTestCase {
 		self::assertSame($content, $this->file($uid, 'a.jpg')->getContent());
 	}
 
+	/**
+	 * While the NAS is offline nothing that needs it runs; once it is back,
+	 * everything resumes where it stopped (design §10.1).
+	 */
+	public function testEverythingThatNeedsTheNasPausesAndResumes(): void {
+		$this->settings->set('gc_retention_days', '0');
+		$this->settings->set('remote_trash_days', '1');
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'cold.jpg', $content = self::randomContent(200_000));
+		$gone = $this->coldFile($uid, 'gone.jpg');
+		$this->deletePermanently($uid, 'gone.jpg');
+		$hot = $this->writeFile($uid, 'hot.jpg', self::randomContent(200_000));
+		$this->age($hot);
+		$queue = Server::get(\OCA\NcTier\Db\RecallQueue::class);
+		$queue->request($this->file($uid, 'cold.jpg')->getId(), time());
+		$this->sweepAndCollect();
+		$online = $this->stores->config();
+
+		$this->stores->saveConfig(new StoreConfig('local', ['path' => '/srv/nas/not-mounted-' . bin2hex(random_bytes(3))]));
+		$this->stores->markUp();
+		try {
+			$runner = Server::get(\OCA\NcTier\Service\TieringRunner::class);
+			self::assertStringContainsString('unreachable', (string)$runner->runUploads(new \OCA\NcTier\Service\RunOptions(false, true))->notRun);
+			self::assertTrue($this->stores->isMarkedDown(), 'The circuit breaker is open');
+			self::assertNotNull($runner->runEvictions(new \OCA\NcTier\Service\RunOptions(false, true))->notRun);
+			$this->runJob(\OCA\NcTier\BackgroundJob\RecallJob::class);
+			self::assertSame(0, $queue->attempts($this->file($uid, 'cold.jpg')->getId()), 'Recalls wait');
+			usleep(1_100_000);
+			[, $gc] = Server::get(\OCA\NcTier\Service\Maintenance::class)->sweepAndCollect(true, false);
+			self::assertStringContainsString('not usable', (string)$gc?->notRun, 'Nothing is deleted');
+		} finally {
+			$this->stores->saveConfig($online);
+			$this->stores->markUp();
+		}
+		$this->assertNotPlaceholder($this->file($uid, 'hot.jpg'));
+		self::assertFileExists($this->objectPath($gone));
+
+		$this->tier();
+		$this->assertPlaceholder($this->file($uid, 'hot.jpg'));
+		$this->runJob(\OCA\NcTier\BackgroundJob\RecallJob::class);
+		self::assertSame($content, file_get_contents($this->physicalPath($this->file($uid, 'cold.jpg'))));
+		[, $gc] = $this->sweepAndCollect();
+		self::assertSame(1, $gc->trashed);
+	}
+
+	/**
+	 * After a failure the circuit breaker makes further requests fail at
+	 * once, without waiting for the NAS; a successful health check closes it.
+	 */
+	public function testCircuitBreakerOpensOnFailureAndClosesWhenTheNasAnswers(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'a.jpg', $content = self::randomContent(200_000));
+		$fileId = $this->file($uid, 'a.jpg')->getId();
+		$online = $this->stores->config();
+		$recall = Server::get(RecallService::class);
+
+		$this->stores->saveConfig(new StoreConfig('local', ['path' => '/srv/nas/not-mounted-' . bin2hex(random_bytes(3))]));
+		$this->stores->markUp();
+		self::assertFalse($recall->recallFile($fileId, false)->isDone());
+		self::assertTrue($this->stores->isMarkedDown());
+
+		// The NAS is back, but until a check confirms it, requests fail fast.
+		$this->stores->saveConfig($online);
+		$outcome = $recall->recallFile($fileId, false);
+		self::assertFalse($outcome->isDone());
+		self::assertStringContainsString('offline', (string)$outcome->reason);
+
+		$this->runJob(\OCA\NcTier\BackgroundJob\HealthJob::class);
+		self::assertFalse($this->stores->isMarkedDown(), 'A successful health check closes the breaker');
+		self::assertTrue($recall->recallFile($fileId, false)->isDone());
+		self::assertSame($content, file_get_contents($this->physicalPath($this->file($uid, 'a.jpg'))));
+	}
+
+	/**
+	 * @param class-string<\OCP\BackgroundJob\IJob> $class
+	 */
+	private function runJob(string $class): void {
+		$job = Server::get($class);
+		$method = new \ReflectionMethod($job, 'run');
+		$method->invoke($job, null);
+	}
+
 	private function tryRead(string $uid, string $path): ?string {
 		try {
 			$data = $this->file($uid, $path)->getContent();

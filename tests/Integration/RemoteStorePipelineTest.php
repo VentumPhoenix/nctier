@@ -11,6 +11,7 @@ namespace OCA\NcTier\Tests\Integration;
 
 use Aws\S3\S3Client;
 use OCA\NcTier\Service\Maintenance;
+use OCA\NcTier\Service\ManifestService;
 use OCA\NcTier\Service\RecallService;
 use OCA\NcTier\Service\StoreIdentity;
 use OCA\NcTier\Store\Sftp\SftpStore;
@@ -60,6 +61,15 @@ final class RemoteStorePipelineTest extends IntegrationTestCase {
 
 		[$sweep] = Server::get(Maintenance::class)->sweepAndCollect(true, true);
 		self::assertTrue($sweep->isComplete(), (string)$sweep->errorSummary());
+
+		// The disaster-recovery manifest is written to every kind of store.
+		self::assertGreaterThanOrEqual(1, Server::get(ManifestService::class)->write());
+		$store = $this->stores->store();
+		$latest = trim((string)$store->readFile('manifests/latest.txt'));
+		self::assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}\.jsonl\.gz$/', $latest);
+		$manifest = (string)gzdecode((string)$store->readFile('manifests/' . $latest));
+		self::assertStringContainsString('"path":"files/Photos/remote.jpg"', $manifest);
+		self::assertStringContainsString(hash('sha256', $content), $manifest);
 	}
 
 	private function useRemoteStore(string $kind): void {

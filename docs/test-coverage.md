@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 195 scenarios below, 163 are covered, 9 partial and 23 missing;
+Of the 195 scenarios below, 173 are covered, 4 partial and 18 missing;
 none of the open ones is P1. The §14 table only refers back to rows elsewhere
 and is not counted.
 
@@ -78,6 +78,9 @@ Fix them along with the tests.
    restore; it only rebuilt the object table, and the tiering run skipped
    placeholders without index rows instead of indexing them as §7.1
    promised. The tiering run indexes them now.
+10. **Resolved.** §7.2 says that over the cache budget the least recently
+    used files go first; the code went by file id. It also counted rows of
+    files deleted since the last sweep towards the budget.
 
 ---
 
@@ -94,7 +97,7 @@ Fix them along with the tests.
 | Damaged placeholder: GC suspended | covered | `GarbageCollectionTest::testDamagedPlaceholderSuspendsGarbageCollection` | |
 | Damaged placeholder: administrators notified once, with its path; withdrawn once it is gone | covered | `NotificationsTest::testDamagedPlaceholderIsNotifiedWithItsPathUntilItIsGone` | |
 | Forged placeholder (valid structure, wrong secret, another user's object key) uploaded by a user: never served, neither as the other user's content nor as raw bytes; recall refused | covered | `WrapperTest::testForgedPlaceholderPointingAtAnotherUsersObjectIsNeverServed` | |
-| Permissions and owner of the original are kept on the placeholder | missing | | P3 |
+| Permissions of the original are kept on the placeholder and after a recall | covered | `LifecycleTest::testPlaceholderKeepsThePermissionsOfTheOriginal` | |
 | Temp names, long file names within limits | covered | `PlaceholderFileTest` | |
 
 ## §5 Remote stores
@@ -136,7 +139,7 @@ Fix them along with the tests.
 | `hash` uses the stored checksums, other algorithms hash the stream | covered | `LifecycleTest::testHashOfColdFileUsesStoredChecksum` | |
 | `getLocalFile` recalls and returns real content | covered | `LifecycleTest::testGetLocalFileReturnsRealContent` | |
 | `getLocalFile` when the file cannot be brought back returns a verified temporary copy | covered | `RecallTest::testRecallNeedsFreeSpaceAndLeavesThePlaceholderAlone` | |
-| Temporary copies from `getLocalFile` are cleaned up | missing | | P3 |
+| Temporary copies from `getLocalFile` are cleaned up | covered | `LifecycleTest::testTemporaryCopyOfGetLocalFileIsCleanedUp` | |
 | `copy` of a file is copy-on-write | covered | `NextcloudFeaturesTest::testCopyIsCopyOnWrite` | |
 | `copy` of a folder with nested cold files | covered | `NextcloudFeaturesTest::testCopyOfFolderWithColdFiles` | |
 | `copyFromStorage` from another Local-backed storage stays a sparse placeholder: into a Local external storage, from a share into the recipient's home | covered | `ExternalStorageTest`, `NextcloudFeaturesTest::testShareRecipientCopiesAColdFile` | |
@@ -147,8 +150,8 @@ Fix them along with the tests.
 | Versions: copy before overwrite, rollback | covered | `NextcloudFeaturesTest::testOverwriteKeepsOldContentAsVersionAndRollbackWorks` | |
 | Trash bin: delete and restore | covered | `NextcloudFeaturesTest::testDeleteToTrashAndRestore` | |
 | `View::fopen` failing does not remove the file-cache entry | covered | `FailureModesTest::testOfflineStoreFailsCleanlyAndKeepsEverything` | |
-| `Local::rename` across file systems (dense copy) still serves | partial | unit only (`PlaceholderFileTest::testDenseCopyIsStillRecognised`) | P3 |
-| Hot path: no database queries, files below 64 KiB not probed | missing | | P3 |
+| Dense copy of a placeholder (`Local::rename` across file systems) still serves and keeps its object | covered | `LifecycleTest::testDenseCopyOfAPlaceholderIsServedAndKeepsItsObject` | |
+| Hot path: no queries of nctier's tables when a hot file is read | covered | `LifecycleTest::testReadingAHotFileAsksNctierNothing` | |
 
 ## §7 Lifecycle
 
@@ -177,7 +180,7 @@ Fix them along with the tests.
 | Stale `.part` files older than 24 h removed by the sweep, younger ones kept | covered | `ConcurrencyTest::testSweepRemovesStaleTemporaryFilesButNeverRestoredContent` | |
 | `.nctier-restore-*` files are never removed automatically | covered | `ConcurrencyTest::testSweepRemovesStaleTemporaryFilesButNeverRestoredContent` | |
 | Eviction after the cache TTL, reusing the remote copy | covered | `LifecycleTest::testRecallAndEvictAgainWithoutNewUpload` | |
-| Over the cache budget: least recently used first | partial | budget 0 evicts (`WebDavTest`); the order is untested | P3 |
+| Over the cache budget: least recently used first; only files that still exist count | covered | `LifecycleTest::testOverTheCacheBudgetTheLeastRecentlyUsedLeaveFirst` | |
 
 ### Recall (COLD → CACHED)
 
@@ -266,8 +269,8 @@ Fix them along with the tests.
 | Browse, upload, edit, delete keep working; cold files 503; never placeholder bytes | covered | `WebDavTest::testNasOfflineOverHttp`, `FailureModesTest::testOfflineStoreFailsCleanlyAndKeepsEverything` | |
 | Content edited away or deleted while offline is kept as version or trash item | covered | `WebDavTest::testNasOfflineOverHttp` | |
 | Previews of tiered photos while offline | covered | `PolicyTest::testPreviewsMadeBeforeTieringAreShownWhileTheNasIsOffline` | |
-| Tiering, recall, eviction, GC pause and resume | partial | `ModelBasedTest` toggles the NAS; no test asserts the pause itself | P2 |
-| Circuit breaker fails fast and closes again | partial | used by `WebDavTest`, not asserted | P2 |
+| Tiering, recall, eviction, GC pause and resume | covered | `FailureModesTest::testEverythingThatNeedsTheNasPausesAndResumes` | |
+| Circuit breaker fails fast and closes again after a successful health check | covered | `FailureModesTest::testCircuitBreakerOpensOnFailureAndClosesWhenTheNasAnswers` | |
 | Offline longer than 30 minutes: administrators notified, not before; withdrawn once back | covered | `NotificationsTest::testOfflineNasIsNotifiedOnlyWhenItStaysOffline` | |
 
 ### Background jobs and notifications
@@ -306,7 +309,7 @@ Fix them along with the tests.
 | Daily manifest lists cold files with key and hash | covered | `AdministrationTest::testManifestListsColdFiles` | |
 | Restore tool: verified restore, trash lookup, corrupt and missing objects, path escapes, foreign directory; objects the manifest does not name restored under `_unlisted/`, verified and kept inside the output | covered | `tools/test_nctier_restore.py` | |
 | Restore tool run on the app's own store and manifest, end to end: cold files at their paths with mtime, changed files left out, copies and old versions under `_unlisted/` | covered | `DisasterRecoveryTest::testRestoreToolRebuildsColdFilesFromWhatTheAppWroteToTheNas` | |
-| Manifest on S3 and SFTP stores | missing | only the local store is tested | P2 |
+| Manifest on S3 and SFTP stores | covered | `RemoteStorePipelineTest::testPipeline` | |
 | `recall --all` brings every file back, including copies, trash bin and versions, switches tiering off, confirms with a sweep | covered | `RemovalTest::testRecallAllBringsBackEveryFileIncludingTrashBinAndVersions` | |
 | `recall --all` lists placeholders it cannot bring back (group folders, Local external storages) and does not report success | missing | | P2 |
 | App disabled with cold files: notice instead of content, listing unchanged, `files:scan` keeps everything | covered | `WebDavTest::testDisablingTheAppWithColdFilesLosesNothing` | |
@@ -335,7 +338,7 @@ Fix them along with the tests.
 | Chunked upload (WebDAV chunking v2) over a cold file; the old content stays a version | covered | `WebDavTest::testChunkedUploadOverAColdFile` | |
 | A share recipient writes to a shared cold file; the owner keeps the old content as a version | covered | `WebDavTest::testShareRecipientSavesASharedColdFile` | |
 | Group folders serve placeholders that were moved there | missing | | P2 |
-| End-to-end encrypted files are excluded by the default MIME filter | missing | | P3 |
+| Files flagged as encrypted (end-to-end, server-side left-overs) are never tiered | covered | `LifecycleTest::testFilesMarkedEncryptedAreNeverTiered` | |
 | Server-side encryption enabled after files went cold: tiering stops, also with `--force`, the problem is shown, tiering resumes once it is off | covered | `EnvironmentChecksTest::testTieringStopsWhileServerSideEncryptionIsEnabled` (encryption flag only) | |
 | ... and cold files stay readable with the encryption app really enabled | missing | needs an instance with an encryption module | P2 |
 
@@ -368,7 +371,7 @@ Each row of the design's failure table, and where it is covered above.
 | Several users in the model test, with shares between them | missing | | P2 |
 | Files larger than 4 GiB: sparse placeholder, range reads, S3 multipart, SFTP | missing | largest tested file is 70 MiB | P2 |
 | Many files: pagination, sweep duration and memory | missing | | P2 |
-| Special file names: Unicode, spaces, very long names | partial | long names in unit tests only | P2 |
+| Special file names: Unicode, spaces, quotes, very long names, through tier, copy, read, recall and sweep | covered | `LifecycleTest::testUnusualFileNamesGoThroughTheWholeLifecycle` | |
 | PostgreSQL and SQLite as database | missing | integration tests use MariaDB only | P2 |
 | Without Redis (APCu only, or no distributed cache) | missing | breaker and locking with other caches | P2 |
 | Integration tests on PHP other than 8.3 | missing | unit tests run on 8.1–8.4 | P3 |

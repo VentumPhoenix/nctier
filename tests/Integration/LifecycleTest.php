@@ -182,6 +182,152 @@ final class LifecycleTest extends IntegrationTestCase {
 		self::assertSame($content, file_get_contents($path));
 	}
 
+	public function testUnusualFileNamesGoThroughTheWholeLifecycle(): void {
+		$this->settings->set('gc_retention_days', '0');
+		$uid = $this->createUser();
+		$names = [
+			'Ünïcødé ✓ – Foto 東京.jpg',
+			'with  two  spaces .jpg',
+			"quote's & (brackets) [1] #hash %20.jpg",
+			str_repeat('long-name-', 23) . '.jpg',
+		];
+		$contents = [];
+		foreach ($names as $name) {
+			$contents[$name] = self::randomContent(100_000);
+			$this->age($this->writeFile($uid, 'Odd/' . $name, $contents[$name]));
+		}
+		$this->tier();
+		$this->userFolder($uid)->get('Odd')->copy($this->userFolder($uid)->getPath() . '/Copies');
+		foreach ($names as $name) {
+			$this->assertPlaceholder($this->file($uid, 'Odd/' . $name));
+			self::assertSame($contents[$name], $this->file($uid, 'Odd/' . $name)->getContent(), $name);
+			self::assertSame($contents[$name], $this->file($uid, 'Copies/' . $name)->getContent(), $name);
+			self::assertTrue(Server::get(RecallService::class)->recallFile($this->file($uid, 'Odd/' . $name)->getId(), false)->isDone(), $name);
+			self::assertSame($contents[$name], file_get_contents($this->physicalPath($this->file($uid, 'Odd/' . $name))), $name);
+		}
+		[$sweep] = $this->sweepAndCollect();
+		self::assertTrue($sweep->isComplete(), (string)$sweep->errorSummary());
+	}
+
+	public function testPlaceholderKeepsThePermissionsOfTheOriginal(): void {
+		$uid = $this->createUser();
+		$file = $this->writeFile($uid, 'a.jpg', self::randomContent(200_000));
+		$this->age($file);
+		chmod($this->physicalPath($file), 0640);
+		clearstatcache();
+
+		$this->tier();
+		$this->assertPlaceholder($this->file($uid, 'a.jpg'));
+		clearstatcache();
+		self::assertSame(0640, fileperms($this->physicalPath($file)) & 0777);
+
+		Server::get(RecallService::class)->recallFile($file->getId(), false);
+		clearstatcache();
+		self::assertSame(0640, fileperms($this->physicalPath($file)) & 0777);
+	}
+
+	/**
+	 * Over the cache budget, the files used longest ago go first (design
+	 * §7.2), not the ones that happen to have the lowest file id.
+	 */
+	public function testOverTheCacheBudgetTheLeastRecentlyUsedLeaveFirst(): void {
+		$uid = $this->createUser();
+		$access = Server::get(\OCA\NcTier\Db\AccessRepository::class);
+		$lastUse = ['a.jpg' => 3, 'b.jpg' => 1, 'c.jpg' => 2];
+		foreach (array_keys($lastUse) as $name) {
+			$this->coldFile($uid, $name, self::randomContent(600_000));
+			self::assertTrue(Server::get(RecallService::class)->recallFile($this->file($uid, $name)->getId(), false)->isDone());
+		}
+		foreach ($lastUse as $name => $daysAgo) {
+			$fileId = $this->file($uid, $name)->getId();
+			$this->backdateCachedAt($fileId, 5);
+			$access->record($fileId, time() - $daysAgo * 86400);
+		}
+		// 1.8 MB cached, 1 MiB allowed: two have to go.
+		$this->settings->set('cache_budget_mib', '1');
+
+		$this->evictOnly();
+
+		$this->assertPlaceholder($this->file($uid, 'a.jpg'));
+		$this->assertPlaceholder($this->file($uid, 'c.jpg'));
+		$this->assertNotPlaceholder($this->file($uid, 'b.jpg'));
+	}
+
+	public function testTemporaryCopyOfGetLocalFileIsCleanedUp(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'a.jpg');
+		$this->settings->set('min_free_mib', (string)(1024 ** 3));
+		$file = $this->file($uid, 'a.jpg');
+
+		$temp = $file->getStorage()->getLocalFile($file->getInternalPath());
+		self::assertIsString($temp);
+		self::assertFileExists($temp);
+		Server::get(\OCP\ITempManager::class)->clean();
+
+		self::assertFileDoesNotExist($temp, 'Nextcloud removes temporary files at the end of the request');
+	}
+
+	/**
+	 * Files flagged as encrypted (server-side encryption left-overs, end-to-end
+	 * encrypted folders) are never tiered.
+	 */
+	public function testFilesMarkedEncryptedAreNeverTiered(): void {
+		$uid = $this->createUser();
+		$file = $this->writeFile($uid, 'a.jpg', self::randomContent(200_000));
+		$this->age($file);
+		$qb = Server::get(\OCP\IDBConnection::class)->getQueryBuilder();
+		$qb->update('filecache')->set('encrypted', $qb->createNamedParameter(1, \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT))
+			->where($qb->expr()->eq('fileid', $qb->createNamedParameter($file->getId(), \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT)))
+			->executeStatement();
+
+		$this->tier();
+
+		$this->assertNotPlaceholder($this->file($uid, 'a.jpg'));
+	}
+
+	/**
+	 * Some copy paths write every byte of a placeholder, holes included
+	 * (design §6.3). Such a dense copy is still a placeholder.
+	 */
+	public function testDenseCopyOfAPlaceholderIsServedAndKeepsItsObject(): void {
+		$this->settings->set('gc_retention_days', '0');
+		$uid = $this->createUser();
+		$original = $this->coldFile($uid, 'a.jpg', $content = self::randomContent(300_000));
+		$bytes = (string)file_get_contents($this->physicalPath($this->file($uid, 'a.jpg')));
+		$this->deletePermanently($uid, 'a.jpg');
+		$folder = $this->userFolder($uid);
+		$dense = $folder->getStorage()->getLocalFile($folder->getInternalPath()) . '/dense.jpg';
+		file_put_contents($dense, $bytes);
+		$this->occ('files:scan', $uid);
+		self::assertGreaterThan(200_000, (int)PlaceholderFile::allocatedBytes($dense), 'Really dense');
+
+		self::assertSame($content, $this->file($uid, 'dense.jpg')->getContent());
+		for ($i = 0; $i < 2; $i++) {
+			[, $gc] = $this->sweepAndCollect();
+			self::assertSame(0, $gc->trashed);
+		}
+		self::assertFileExists($this->objectPath($original));
+	}
+
+	/**
+	 * Reading a hot file costs nothing extra: no query of nctier's tables
+	 * (design §6.4).
+	 */
+	public function testReadingAHotFileAsksNctierNothing(): void {
+		$uid = $this->createUser();
+		$this->writeFile($uid, 'a.jpg', $content = self::randomContent(200_000));
+		$logger = Server::get(\OCP\Diagnostics\IQueryLogger::class);
+		$logger->activate();
+
+		self::assertSame($content, $this->file($uid, 'a.jpg')->getContent());
+		$handle = $this->file($uid, 'a.jpg')->fopen('r');
+		stream_get_contents($handle);
+		fclose($handle);
+
+		$ours = array_filter($logger->getQueries(), static fn ($query): bool => str_contains((string)$query->getSql(), 'nctier_'));
+		self::assertSame([], array_values(array_map(static fn ($query): string => (string)$query->getSql(), $ours)));
+	}
+
 	private function backdateCachedAt(int $fileId, int $days): void {
 		$db = Server::get(\OCP\IDBConnection::class);
 		$qb = $db->getQueryBuilder();
