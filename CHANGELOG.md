@@ -33,6 +33,10 @@ versions with a suffix such as `-beta.1` are pre-releases.
 
 ### Fixed
 
+- A thumbnail of a cold picture, or the picture in the viewer, brought the
+  whole file back from the NAS when its preview had not been made before it
+  went cold, and counted as use of the file. Such previews are now made
+  from a temporary copy, and the picture stays cold.
 - An object that failed verification before an eviction (right size, wrong
   content) was counted as found again by the next audit, which lifted the
   warning and resumed tiering. The audit now verifies a reappearing object

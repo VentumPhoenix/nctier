@@ -326,24 +326,6 @@ final class PolicyTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * A real JPEG of about 200 KB, so that a preview can be made from it.
-	 */
-	private static function photo(): string {
-		$image = imagecreatetruecolor(1000, 1000);
-		for ($i = 0; $i < 30000; $i++) {
-			$colour = imagecolorallocate($image, random_int(0, 255), random_int(0, 255), random_int(0, 255));
-			$x = random_int(0, 990);
-			$y = random_int(0, 990);
-			imagefilledrectangle($image, $x, $y, $x + random_int(1, 9), $y + random_int(1, 9), $colour);
-		}
-		ob_start();
-		imagejpeg($image, null, 100);
-		$jpeg = (string)ob_get_clean();
-		self::assertGreaterThan(65536, strlen($jpeg));
-		return $jpeg;
-	}
-
-	/**
 	 * @param class-string<\OCP\BackgroundJob\IJob> $class
 	 */
 	private function runJob(string $class): void {

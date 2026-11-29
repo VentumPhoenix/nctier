@@ -424,9 +424,9 @@ Triggered by a read (queued, background) or synchronously for `r+`/`a` opens and
 
 Nextcloud does not record when a file was last read, so nctier does. A
 listener on `BeforeNodeReadEvent` stores the last access per file id. It
-ignores CLI and cron contexts, so background scanners never keep files hot, and
-it writes at most once per file per day (throttled through the distributed
-cache). For files without a recorded access, the last access is
+ignores CLI and cron contexts, so background scanners never keep files hot,
+and requests for previews (§8.5). It writes at most once per file per day
+(throttled through the distributed cache). For files without a recorded access, the last access is
 `max(mtime, upload time, filesystem atime if enabled)`.
 
 ### 8.2 Candidates
@@ -471,7 +471,11 @@ is offline.
 Only files move. Folders always stay on the server, so browsing never needs
 the NAS. A cold picture keeps its previews on the server (§8.3), so photo
 libraries show thumbnails and full-screen previews; the original is fetched
-from the NAS when somebody opens or downloads it.
+from the NAS when somebody opens or downloads it. A preview that does not
+exist yet is made from a temporary copy of the original: the picture stays
+cold, and making the preview is no use of it (§8.1). Previews are recognised
+by their routes (thumbnails and the viewer, public shares, trash, versions,
+Photos, Memories), never by a WebDAV path, which is the user's own.
 
 Every file has a state:
 

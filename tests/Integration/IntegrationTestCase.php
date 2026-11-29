@@ -325,6 +325,25 @@ abstract class IntegrationTestCase extends TestCase {
 	}
 
 	/**
+	 * A real JPEG, so that Nextcloud can make previews of it. Noise keeps it
+	 * from compressing: about 1 MB at the default size.
+	 */
+	protected static function photo(int $width = 1000, int $height = 1000): string {
+		$image = imagecreatetruecolor($width, $height);
+		for ($i = 0; $i < intdiv($width * $height, 33); $i++) {
+			$colour = imagecolorallocate($image, random_int(0, 255), random_int(0, 255), random_int(0, 255));
+			$x = random_int(0, $width - 10);
+			$y = random_int(0, $height - 10);
+			imagefilledrectangle($image, $x, $y, $x + random_int(1, 9), $y + random_int(1, 9), $colour);
+		}
+		ob_start();
+		imagejpeg($image, null, 100);
+		$jpeg = (string)ob_get_clean();
+		self::assertGreaterThan(65536, strlen($jpeg));
+		return $jpeg;
+	}
+
+	/**
 	 * Invert one byte of a file in place: bit rot of the same size. Doing it
 	 * twice restores the original.
 	 */

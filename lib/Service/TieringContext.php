@@ -208,8 +208,19 @@ class TieringContext {
 		]);
 	}
 
+	/**
+	 * A read for a preview (design §8.5) leaves the file cold.
+	 */
+	public function isPreviewRequest(): bool {
+		try {
+			return $this->container->get(RequestKind::class)->isPreview();
+		} catch (\Throwable) {
+			return false;
+		}
+	}
+
 	private function afterColdOpen(TieringWrapper $storage, string $path): void {
-		if (\OC::$CLI) {
+		if (\OC::$CLI || $this->isPreviewRequest()) {
 			return;
 		}
 		try {

@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\NcTier\Listener;
 
 use OCA\NcTier\Db\AccessRepository;
+use OCA\NcTier\Service\RequestKind;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\EventDispatcher\Event;
 use OCP\EventDispatcher\IEventListener;
@@ -33,6 +34,7 @@ class AccessListener implements IEventListener {
 
 	public function __construct(
 		private readonly AccessRepository $access,
+		private readonly RequestKind $requestKind,
 		private readonly ITimeFactory $time,
 		private readonly LoggerInterface $logger,
 		ICacheFactory $cacheFactory,
@@ -41,7 +43,8 @@ class AccessListener implements IEventListener {
 	}
 
 	public function handle(Event $event): void {
-		if (!$event instanceof BeforeNodeReadEvent || \OC::$CLI) {
+		// Background work and previews are not use of a file (design §8.1, §8.5).
+		if (!$event instanceof BeforeNodeReadEvent || \OC::$CLI || $this->requestKind->isPreview()) {
 			return;
 		}
 		try {

@@ -31,7 +31,7 @@ from the NAS. Everything that only looks at metadata, including
 | | |
 |---|---|
 | Uploads | always go to local disk, also while the NAS is offline |
-| Previews | generated before a file is tiered and kept locally, so photo libraries stay browsable while the NAS is offline |
+| Previews | generated before a file is tiered and kept locally, so photo libraries stay browsable while the NAS is offline; looking at a picture does not bring it back, downloading it does |
 | Folders | always stay local, so browsing never waits for the NAS |
 | Files app | cold files carry a cloud; the *Cold storage* tab in a file's details shows its state and has *Never move this file to cold storage* |
 | Opening a cold file | streamed from the NAS (range requests work), then kept locally for a while |

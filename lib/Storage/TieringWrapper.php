@@ -162,7 +162,9 @@ class TieringWrapper extends Wrapper {
 			return parent::getLocalFile($path);
 		}
 		// Callers read the returned path directly, so it must hold real content.
-		if ($this->tiering->recallNow($this, $path, $placeholder)) {
+		// A preview only needs to read it once: it gets a temporary copy, and
+		// the file stays cold.
+		if (!$this->tiering->isPreviewRequest() && $this->tiering->recallNow($this, $path, $placeholder)) {
 			return parent::getLocalFile($path);
 		}
 		return $this->tiering->temporaryCopy($this, $path, $placeholder);

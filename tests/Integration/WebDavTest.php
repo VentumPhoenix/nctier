@@ -292,6 +292,51 @@ final class WebDavTest extends IntegrationTestCase {
 		self::assertSame(1_000_000, $access->lastAccess($file->getId()), 'The second download the same day is not written');
 	}
 
+	/**
+	 * Pictures show as previews: a thumbnail in a folder and the picture in
+	 * the viewer leave a cold file cold, are no use of the file, and work
+	 * while the NAS is offline once made. Only the real file (a download)
+	 * comes from the NAS (design §8.5).
+	 */
+	public function testPreviewsOfColdPicturesLeaveThemCold(): void {
+		$uid = $this->createUser();
+		$this->props($uid, '');
+		// No previews made before tiering: the first ones are made now. The
+		// folder is called Preview: only preview routes are previews, never a
+		// WebDAV path.
+		$file = $this->writeFile($uid, 'Preview/a.jpg', $content = self::photo());
+		$this->age($file);
+		$this->tier();
+		$this->assertPlaceholder($this->file($uid, 'Preview/a.jpg'));
+		$access = Server::get(\OCA\NcTier\Db\AccessRepository::class)->lastAccess($file->getId());
+		$queue = Server::get(RecallQueue::class);
+		$preview = fn (int $width, int $height): array => $this->request('GET',
+			self::BASE . '/index.php/core/preview?fileId=' . $file->getId() . '&x=' . $width . '&y=' . $height . '&a=true', $uid);
+
+		foreach ([[64, 64], [1920, 1080]] as [$width, $height]) {
+			$response = $preview($width, $height);
+			self::assertSame(200, $response['status'], $width . ' px');
+			self::assertStringStartsWith('image/', (string)($response['headers']['content-type'] ?? ''));
+		}
+
+		$this->assertPlaceholder($this->file($uid, 'Preview/a.jpg'));
+		self::assertNotContains($file->getId(), $queue->due(time() + 3600, 1000), 'A preview does not bring the file back');
+		self::assertSame($access, Server::get(\OCA\NcTier\Db\AccessRepository::class)->lastAccess($file->getId()), 'A preview is no use of the file');
+
+		$online = $this->stores->config();
+		$this->stores->saveConfig(new StoreConfig('local', ['path' => '/srv/nas/not-mounted-' . bin2hex(random_bytes(3))]));
+		try {
+			self::assertSame(200, $preview(1920, 1080)['status'], 'Previews need no NAS once made');
+			self::assertSame(200, $preview(256, 256)['status']);
+		} finally {
+			$this->stores->saveConfig($online);
+			$this->nasIsBack();
+		}
+
+		self::assertTrue($content === $this->dav('GET', $uid, 'Preview/a.jpg')['body'], 'The real file comes from the NAS');
+		self::assertContains($file->getId(), $queue->due(time() + 3600, 1000), 'and is brought back');
+	}
+
 	public function testReadingQueuesNoRecallWhenRecallOnAccessIsOff(): void {
 		$uid = $this->createUser();
 		$content = self::randomContent(300_000);
