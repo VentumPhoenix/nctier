@@ -66,9 +66,6 @@ kept; this is tested.
 
 ### Fixed
 
-- A user's files after 200 files in an excluded folder or a folder kept
-  local were never moved: a page of files that were all left out ended the
-  search for that user.
 - Testing the connection to a new, empty location on the admin page created
   nctier's directories there, so initialising the store afterwards was
   refused: the location was no longer empty. The test now leaves no layout
@@ -156,6 +153,9 @@ kept; this is tested.
   a disk image, ended every tiering run when it came up, so the files after
   it were never moved. Such a file now goes on its own, at the start of a
   run.
+- A user's files after 200 files in an excluded folder or a folder kept
+  local were never moved: a page of files that were all left out ended the
+  search for that user.
 - Two processes that indexed the same new file at once could fail on the
   database's primary key. The index is now written without a transaction
   and without that race.
