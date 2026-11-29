@@ -7,6 +7,31 @@
 All notable changes to nctier. Versions follow [Semantic Versioning](https://semver.org/);
 versions with a suffix such as `-beta.1` are pre-releases.
 
+## 0.1.0-beta.3 — 2026-11-29
+
+Maintenance beta: the app is the same as in 0.1.0-beta.2; its tests now
+pass against Nextcloud's development branch too. **Use it only with data
+that has an independent backup**, and keep snapshots of the NAS dataset.
+
+**Updating from 0.1.0-beta.2 or 0.1.0-beta.1:** replace the `nctier` folder
+with the new one and run `occ upgrade`. Settings, cold files and the store
+on the NAS are kept.
+
+### Testing
+
+- The browser tests open the Files app at the address Nextcloud itself
+  links to. The Files app of Nextcloud's development branch (36) shows
+  nothing at an address with `/index.php/` while pretty URLs work, so the
+  tests there failed although nctier works; Nextcloud 31 to 35 accept both.
+  All browser tests now pass against the development branch as well.
+- Nextcloud's development branch cannot remove trash bin items with old
+  versions for good (nextcloud/server#54278). The tests work around exactly
+  that error and show it as a warning of the job, so the early warning
+  against the development branch passes again and still fails on anything
+  else.
+- CI uses the current versions of GitHub's actions, which run on Node.js
+  24.
+
 ## 0.1.0-beta.2 — 2026-11-29
 
 Second beta: Nextcloud 31 to 35, what users see in the Files app, and
