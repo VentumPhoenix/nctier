@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\NcTier\BackgroundJob;
 
+use OCA\NcTier\Db\AccessRepository;
 use OCA\NcTier\Db\EventLog;
 use OCA\NcTier\Db\PinRepository;
 use OCA\NcTier\Db\RunRepository;
@@ -40,6 +41,7 @@ class MaintenanceJob extends TimedJob {
 		private readonly RunRepository $runs,
 		private readonly EventLog $events,
 		private readonly PinRepository $pins,
+		private readonly AccessRepository $access,
 		private readonly FileStateService $fileStates,
 		private readonly Settings $settings,
 		private readonly LoggerInterface $logger,
@@ -50,6 +52,12 @@ class MaintenanceJob extends TimedJob {
 	}
 
 	protected function run($argument): void {
+		// Reads are recorded whether or not a store is set up.
+		try {
+			$this->access->deleteOrphans();
+		} catch (\Throwable $e) {
+			$this->logger->error('Could not forget the reads of deleted files', ['app' => 'nctier', 'exception' => $e]);
+		}
 		if ($this->settings->storeId() === null) {
 			return;
 		}

@@ -237,6 +237,38 @@ final class PolicyTest extends IntegrationTestCase {
 	 * With the file system's access times enabled, a file read outside
 	 * Nextcloud's knowledge stays hot too (design §8.1).
 	 */
+	/**
+	 * The daily housekeeping forgets the reads of deleted files, also when no
+	 * store is set up, so the table does not grow for ever.
+	 */
+	public function testReadsOfDeletedFilesAreForgotten(): void {
+		$uid = $this->createUser();
+		$kept = $this->writeFile($uid, 'kept.jpg', 'x');
+		$gone = $this->writeFile($uid, 'gone.jpg', 'x');
+		$later = $this->writeFile($uid, 'later.jpg', 'x');
+		$access = Server::get(AccessRepository::class);
+		foreach ([$kept, $gone, $later] as $file) {
+			$access->record($file->getId(), time());
+		}
+		$this->deletePermanently($uid, 'gone.jpg');
+
+		$this->runJob(\OCA\NcTier\BackgroundJob\MaintenanceJob::class);
+
+		self::assertNull($access->lastAccess($gone->getId()));
+		self::assertNotNull($access->lastAccess($kept->getId()));
+
+		$this->deletePermanently($uid, 'later.jpg');
+		$storeId = $this->settings->storeId();
+		$this->settings->setStoreId(null);
+		try {
+			$this->runJob(\OCA\NcTier\BackgroundJob\MaintenanceJob::class);
+		} finally {
+			$this->settings->setStoreId($storeId);
+		}
+		self::assertNull($access->lastAccess($later->getId()), 'Also without a store');
+		self::assertNotNull($access->lastAccess($kept->getId()));
+	}
+
 	public function testFileSystemAccessTimeCountsWhenEnabled(): void {
 		$uid = $this->createUser();
 		$file = $this->writeFile($uid, 'a.jpg', self::randomContent(150_000));

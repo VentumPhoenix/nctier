@@ -232,6 +232,7 @@ Fix them along with the tests.
 | CLI and cron reads are not counted as access | covered | `PolicyTest::testReadsOnTheCommandLineDoNotCountAsAccess` | |
 | Access written at most once per file per day | covered | `WebDavTest::testRepeatedDownloadsAreRecordedOnceADay` | |
 | Filesystem atime option | covered | `PolicyTest::testFileSystemAccessTimeCountsWhenEnabled` | |
+| Reads of deleted files are forgotten daily, also without a store | covered | `PolicyTest::testReadsOfDeletedFilesAreForgotten` | |
 | MIME filter, minimum size, minimum age | covered | `LifecycleTest::testSmallAndRecentAndOtherTypesStayLocal` | |
 | Minimum size can never be set below 64 KiB | covered | `PolicyTest::testMinimumSizeIsNeverBelow64KiB` | |
 | Recently modified but long unread, and the reverse: neither is a candidate | covered | `PolicyTest::testARecentReadOrARecentChangeKeepsAFileHot` | |

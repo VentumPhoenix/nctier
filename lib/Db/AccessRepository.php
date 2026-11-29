@@ -57,10 +57,30 @@ class AccessRepository {
 		return $value === false ? null : (int)$value;
 	}
 
-	public function delete(int $fileId): void {
+	/**
+	 * Forget the reads of files that no longer exist: at most $limit per
+	 * call, the rest the next day.
+	 *
+	 * @return int the rows deleted
+	 */
+	public function deleteOrphans(int $limit = 50_000): int {
 		$qb = $this->db->getQueryBuilder();
-		$qb->delete(self::TABLE)
-			->where($qb->expr()->eq('fileid', $qb->createNamedParameter($fileId, IQueryBuilder::PARAM_INT)))
-			->executeStatement();
+		$qb->select('a.fileid')->from(self::TABLE, 'a')
+			->leftJoin('a', 'filecache', 'f', $qb->expr()->eq('f.fileid', 'a.fileid'))
+			->where($qb->expr()->isNull('f.fileid'))
+			->setMaxResults($limit);
+		$result = $qb->executeQuery();
+		$orphans = [];
+		while (($id = $result->fetchOne()) !== false) {
+			$orphans[] = (int)$id;
+		}
+		$result->closeCursor();
+		foreach (array_chunk($orphans, 500) as $chunk) {
+			$delete = $this->db->getQueryBuilder();
+			$delete->delete(self::TABLE)
+				->where($delete->expr()->in('fileid', $delete->createNamedParameter($chunk, IQueryBuilder::PARAM_INT_ARRAY)))
+				->executeStatement();
+		}
+		return count($orphans);
 	}
 }

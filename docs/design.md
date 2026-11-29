@@ -433,8 +433,9 @@ Nextcloud does not record when a file was last read, so nctier does. A
 listener on `BeforeNodeReadEvent` stores the last access per file id. It
 ignores CLI and cron contexts, so background scanners never keep files hot,
 and requests for previews (§8.5). It writes at most once per file per day
-(throttled through the distributed cache). For files without a recorded access, the last access is
-`max(mtime, upload time, filesystem atime if enabled)`.
+(throttled through the distributed cache), and daily housekeeping forgets
+the reads of deleted files. For files without a recorded access, the last
+access is `max(mtime, upload time, filesystem atime if enabled)`.
 
 ### 8.2 Candidates
 
