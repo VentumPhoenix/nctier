@@ -194,7 +194,8 @@ final class UploadTest extends IntegrationTestCase {
 
 	public function testUploadThatFailsVerificationIsRemovedAndTheRunGoesOn(): void {
 		$uid = $this->createUser();
-		$first = $this->writeFile($uid, 'a.jpg', self::randomContent(200_000));
+		// The largest file goes first.
+		$first = $this->writeFile($uid, 'a.jpg', self::randomContent(300_000));
 		$second = $this->writeFile($uid, 'b.jpg', self::randomContent(200_000));
 		$this->age($first);
 		$this->age($second);
