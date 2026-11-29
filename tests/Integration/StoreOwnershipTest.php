@@ -24,7 +24,6 @@ use OCA\NcTier\Service\RunOptions;
 use OCA\NcTier\Service\TieringRunner;
 use OCA\NcTier\Store\StoreConfig;
 use OCP\IConfig;
-use OCP\IDBConnection;
 use OCP\Server;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -259,8 +258,7 @@ final class StoreOwnershipTest extends IntegrationTestCase {
 		$folder = $this->userFolder($uid);
 		$physical = $folder->getStorage()->getLocalFile($folder->getInternalPath());
 		file_put_contents($physical . '/' . $name, $bytes);
-		$scanner = new \OC\Files\Utils\Scanner($uid, Server::get(IDBConnection::class), Server::get(\OCP\EventDispatcher\IEventDispatcher::class), Server::get(\Psr\Log\LoggerInterface::class));
-		$scanner->scan('/' . $uid . '/files');
+		$this->scanFiles($uid);
 	}
 
 	/**

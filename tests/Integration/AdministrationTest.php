@@ -232,8 +232,7 @@ final class AdministrationTest extends IntegrationTestCase {
 	 */
 	private function runJob(string $class): void {
 		$job = Server::get($class);
-		$method = new \ReflectionMethod($job, 'run');
-		$method->setAccessible(true);
-		$method->invoke($job, null);
+		// Protected methods are invocable through reflection since PHP 8.1.
+		(new \ReflectionMethod($job, 'run'))->invoke($job, null);
 	}
 }

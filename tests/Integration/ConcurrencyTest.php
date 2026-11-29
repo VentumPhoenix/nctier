@@ -22,11 +22,8 @@ use OCA\NcTier\Service\RunOptions;
 use OCA\NcTier\Service\SweepService;
 use OCA\NcTier\Service\TieringRunner;
 use OCP\AppFramework\Utility\ITimeFactory;
-use OCP\EventDispatcher\IEventDispatcher;
-use OCP\IDBConnection;
 use OCP\Server;
 use PHPUnit\Framework\Attributes\DataProvider;
-use Psr\Log\LoggerInterface;
 
 /**
  * Things happening at the same time (design §7.2, §9.3, §10.2). Fault-point
@@ -151,7 +148,7 @@ final class ConcurrencyTest extends IntegrationTestCase {
 		FaultInjector::onNext($moment, function () use ($uid, $backup): void {
 			$folder = $this->userFolder($uid);
 			file_put_contents($folder->getStorage()->getLocalFile($folder->getInternalPath()) . '/back.jpg', $backup);
-			(new \OC\Files\Utils\Scanner($uid, Server::get(IDBConnection::class), Server::get(IEventDispatcher::class), Server::get(LoggerInterface::class)))->scan('/' . $uid . '/files');
+			$this->scanFiles($uid);
 			$this->file($uid, 'back.jpg')->copy($folder->getPath() . '/copy.jpg');
 		});
 		$this->sweepAndCollect();

@@ -48,8 +48,12 @@ while (time() < $deadline) {
 	}
 	foreach ($read as $from) {
 		$data = fread($from, 65536);
-		if ($data === false || $data === '') {
+		if ($data === false || ($data === '' && feof($from))) {
 			break 2;
+		}
+		if ($data === '') {
+			// Readable, but nothing there yet: not the end of the connection.
+			continue;
 		}
 		$upwards = $from === $client;
 		if (($direction === 'up') === $upwards) {

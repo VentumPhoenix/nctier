@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\NcTier\Tests\Integration;
 
+use OCA\NcTier\AppInfo\Application;
 use OCA\NcTier\Db\FileIndex;
 use OCA\NcTier\Db\ObjectRepository;
 use OCA\NcTier\Db\ObjectRow;
@@ -30,6 +31,7 @@ use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
+use OCP\IUserSession;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
 
@@ -64,6 +66,9 @@ abstract class IntegrationTestCase extends TestCase {
 	private array $users = [];
 	/** @var array<string, string> */
 	private array $passwords = [];
+	/** Seconds web requests keep app config (0: not cached across requests). */
+	private static ?int $appConfigTtl = null;
+	private static ?string $settingsSeenByTheWebServer = null;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -122,17 +127,22 @@ abstract class IntegrationTestCase extends TestCase {
 	 * fire for their files the way they do in a web request.
 	 */
 	protected function loginAsUser(string $uid): void {
-		\OC_Util::tearDownFS();
-		\OC_User::setUserId('');
-		\OC\Files\Filesystem::tearDown();
-		\OC_User::setUserId($uid);
+		$this->logout();
+		$user = Server::get(IUserManager::class)->get($uid);
+		self::assertNotNull($user, $uid);
+		Server::get(IUserSession::class)->setUser($user);
 		\OC_Util::setupFS($uid);
 		$this->userFolder($uid);
 	}
 
+	/**
+	 * No user, as in cron. (A user with an empty id, which the old
+	 * \OC_User::setUserId('') leaves in newer Nextcloud releases, makes
+	 * apps such as files_lock look for that user's files.)
+	 */
 	protected function logout(): void {
 		\OC_Util::tearDownFS();
-		\OC_User::setUserId('');
+		Server::get(IUserSession::class)->setUser(null);
 		\OC\Files\Filesystem::tearDown();
 	}
 
@@ -322,6 +332,59 @@ abstract class IntegrationTestCase extends TestCase {
 
 	protected static function randomContent(int $size): string {
 		return random_bytes($size);
+	}
+
+	/**
+	 * occ files:scan of one user's files, in this process. Nextcloud's
+	 * scanner takes the user id up to Nextcloud 31 and the user object later.
+	 */
+	protected function scanFiles(string $uid): void {
+		// Its constructor changes between releases: build its arguments by type.
+		$arguments = [];
+		foreach ((new \ReflectionMethod(\OC\Files\Utils\Scanner::class, '__construct'))->getParameters() as $parameter) {
+			$type = $parameter->getType();
+			$name = $type instanceof \ReflectionNamedType && !$type->isBuiltin() ? $type->getName() : '';
+			// Nextcloud 31 declares $user and $db without a type.
+			$arguments[] = match (true) {
+				$name === \OCP\IUser::class => Server::get(IUserManager::class)->get($uid),
+				$name === '' && $parameter->getName() === 'user' => $uid,
+				$name === '' && $parameter->getName() === 'db' => Server::get(IDBConnection::class),
+				default => Server::get($name),
+			};
+		}
+		(new \OC\Files\Utils\Scanner(...$arguments))->scan('/' . $uid . '/files');
+	}
+
+	/**
+	 * Nextcloud 32 and later keep the app config of web requests in the web
+	 * server's local cache for a few seconds (AppConfig::LOCAL_CACHE_TTL),
+	 * which a process like this one cannot clear. Before a request to the web
+	 * server, wait that long if nctier's settings changed since the last wait;
+	 * the web server would still use the old ones.
+	 */
+	protected function webServerSeesTheSettings(): void {
+		self::$appConfigTtl ??= (int)((new \ReflectionClass(\OC\AppConfig::class))->getConstant('LOCAL_CACHE_TTL') ?: 0);
+		if (self::$appConfigTtl === 0) {
+			return;
+		}
+		$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+		$qb->select('configkey', 'configvalue')->from('appconfig')
+			->where($qb->expr()->eq('appid', $qb->createNamedParameter(Application::APP_ID)))
+			->orderBy('configkey');
+		$result = $qb->executeQuery();
+		$settings = [];
+		while ($row = $result->fetch()) {
+			// Written by nctier itself; web requests do not depend on them.
+			if (!in_array($row['configkey'], ['health', 'last_gc', 'last_tier_run'], true)) {
+				$settings[$row['configkey']] = $row['configvalue'];
+			}
+		}
+		$result->closeCursor();
+		$fingerprint = md5(serialize($settings));
+		if ($fingerprint !== self::$settingsSeenByTheWebServer) {
+			sleep(self::$appConfigTtl + 1);
+			self::$settingsSeenByTheWebServer = $fingerprint;
+		}
 	}
 
 	/**

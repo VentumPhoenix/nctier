@@ -12,11 +12,8 @@ namespace OCA\NcTier\Tests\Integration;
 use OCA\Files_Trashbin\Trash\ITrashManager;
 use OCA\Files_Versions\Versions\IVersionManager;
 use OCA\NcTier\Placeholder\PlaceholderFile;
-use OCP\EventDispatcher\IEventDispatcher;
-use OCP\IDBConnection;
 use OCP\IUserManager;
 use OCP\Server;
-use Psr\Log\LoggerInterface;
 
 /**
  * Cold files must keep working with every Nextcloud feature that touches
@@ -206,8 +203,7 @@ final class NextcloudFeaturesTest extends IntegrationTestCase {
 		$this->tier();
 		$before = $this->cacheEntry($this->file($uid, 'Photos/a.jpg'));
 
-		$scanner = new \OC\Files\Utils\Scanner($uid, Server::get(IDBConnection::class), Server::get(IEventDispatcher::class), Server::get(LoggerInterface::class));
-		$scanner->scan('/' . $uid . '/files');
+		$this->scanFiles($uid);
 
 		self::assertSame($before, $this->cacheEntry($this->file($uid, 'Photos/a.jpg')));
 		$this->assertPlaceholder($this->file($uid, 'Photos/a.jpg'));

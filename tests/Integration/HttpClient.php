@@ -74,6 +74,7 @@ trait HttpClient {
 	 * @return array{status: int, headers: array<string, string>, body: string}
 	 */
 	private function request(string $method, string $url, ?string $uid, ?string $body = null, array $headers = []): array {
+		$this->webServerSeesTheSettings();
 		$curl = curl_init($url);
 		$received = [];
 		$lines = ['Expect:'];
@@ -107,8 +108,8 @@ trait HttpClient {
 		if (!is_string($response)) {
 			self::fail($method . ' ' . $url . ' failed: ' . curl_error($curl));
 		}
+		// The handle is freed with $curl; curl_close() has no effect since PHP 8.0.
 		$status = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-		curl_close($curl);
 		return ['status' => $status, 'headers' => $received, 'body' => $response];
 	}
 }

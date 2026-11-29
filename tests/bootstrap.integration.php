@@ -19,12 +19,12 @@ if (!is_file($serverRoot . '/lib/base.php')) {
 require_once $serverRoot . '/lib/base.php';
 require_once __DIR__ . '/../vendor/autoload.php';
 
-if (!\OC::$server->getAppManager()->isEnabledForUser('nctier')) {
+if (!\OCP\Server::get(\OCP\App\IAppManager::class)->isEnabledForUser('nctier')) {
 	fwrite(STDERR, "The nctier app is not enabled\n");
 	exit(1);
 }
 // The crash-safety tests rely on fault injection, which only works in test mode.
-if (!\OC::$server->getConfig()->getSystemValueBool('nctier.testing', false)) {
+if (!\OCP\Server::get(\OCP\IConfig::class)->getSystemValueBool('nctier.testing', false)) {
 	fwrite(STDERR, "config.php must contain 'nctier.testing' => true (occ config:system:set nctier.testing --value=true --type=boolean)\n");
 	exit(1);
 }

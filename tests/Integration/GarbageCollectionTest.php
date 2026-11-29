@@ -17,11 +17,9 @@ use OCA\NcTier\Service\RecallService;
 use OCA\NcTier\Service\RunOptions;
 use OCA\NcTier\Service\TieringRunner;
 use OCA\NcTier\Store\ObjectPaths;
-use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IConfig;
 use OCP\IDBConnection;
 use OCP\Server;
-use Psr\Log\LoggerInterface;
 
 /**
  * The only code path that deletes data from the store (design §9).
@@ -168,8 +166,7 @@ final class GarbageCollectionTest extends IntegrationTestCase {
 		// An administrator restores the file from a backup of the server.
 		$userFiles = dirname($this->physicalPathOfFolder($uid)) . '/files';
 		file_put_contents($userFiles . '/restored.jpg', $backup);
-		$scanner = new \OC\Files\Utils\Scanner($uid, Server::get(IDBConnection::class), Server::get(IEventDispatcher::class), Server::get(LoggerInterface::class));
-		$scanner->scan('/' . $uid . '/files');
+		$this->scanFiles($uid);
 
 		[$sweep, $gc] = $this->sweepAndCollect();
 		self::assertTrue($sweep->isComplete(), (string)$sweep->errorSummary());
