@@ -37,19 +37,28 @@ final class E2eFixtureTest extends IntegrationTestCase {
 		$this->settings->set('fault_points', '');
 	}
 
+	/**
+	 * A photo from Nextcloud's skeleton, so that screenshots show pictures
+	 * (dev/screenshots.sh); noise where there is none.
+	 */
+	private static function picture(string $name): string {
+		$path = \OC::$SERVERROOT . '/core/skeleton/Photos/' . $name;
+		return is_file($path) ? (string)file_get_contents($path) : self::photo();
+	}
+
 	public function testPrepareFilesForTheBrowser(): void {
 		$users = Server::get(IUserManager::class);
 		$users->get(self::USER)?->delete();
 		$users->createUser(self::USER, self::PASSWORD);
-		$cold = $this->writeFile(self::USER, 'Holiday/cold.jpg', self::photo());
-		$this->writeFile(self::USER, 'Holiday/hot.jpg', self::photo());
-		$pinned = $this->writeFile(self::USER, 'Holiday/pinned.jpg', self::photo());
+		$cold = $this->writeFile(self::USER, 'Holiday/cold.jpg', self::picture('Vineyard.jpg'));
+		$this->writeFile(self::USER, 'Holiday/hot.jpg', self::picture('Frog.jpg'));
+		$pinned = $this->writeFile(self::USER, 'Holiday/pinned.jpg', self::picture('Toucan.jpg'));
 		$this->writeFile(self::USER, 'Holiday/notes.txt', self::randomContent(100_000));
 		$this->age($cold);
 		$users->get(self::USER_DE)?->delete();
 		$users->createUser(self::USER_DE, self::PASSWORD);
 		Server::get(IConfig::class)->setUserValue(self::USER_DE, 'core', 'lang', 'de');
-		$this->age($this->writeFile(self::USER_DE, 'Urlaub/kalt.jpg', self::photo()));
+		$this->age($this->writeFile(self::USER_DE, 'Urlaub/kalt.jpg', self::picture('Birdie.jpg')));
 		$this->tier();
 		Server::get(FileStateService::class)->setPinned($this->file(self::USER, 'Holiday/pinned.jpg'), self::USER, true);
 		// The admin page shows the defaults.

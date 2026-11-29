@@ -27,6 +27,6 @@ NCTIER_E2E=1 docker compose exec -T -e NCTIER_E2E=1 -u www-data -w /var/www/html
 
 network=$(docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' "$(docker compose ps -q nextcloud)" | awk '{print $1}')
 repo=$(cd .. && pwd -W 2>/dev/null || pwd)
-docker run --rm --network "$network" -e NC_URL=http://nextcloud \
+docker run --rm --network "$network" -e NC_URL=http://nextcloud -e NCTIER_SCREENSHOTS="${NCTIER_SCREENSHOTS:-}" \
 	-v "$repo/tests/e2e:/e2e" -w /e2e "$PLAYWRIGHT_IMAGE" \
 	sh -c 'npm install --no-audit --no-fund --silent && npx playwright test "$@"' -- "$@"
