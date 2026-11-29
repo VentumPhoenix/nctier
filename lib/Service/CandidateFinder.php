@@ -78,8 +78,8 @@ class CandidateFinder {
 	 */
 	public function page(int $storageId, int $now, int $afterFileId, int $limit): array {
 		$cutoff = $now - $this->settings->minAgeDays() * 86400;
-		[$parts, $types] = $this->mimeTypeIds();
-		if ($parts === [] && $types === []) {
+		[$parts, $types, $extensions] = $this->mimeTypeIds();
+		if ($parts === [] && $types === [] && $extensions === []) {
 			return [];
 		}
 
@@ -114,6 +114,9 @@ class CandidateFinder {
 		}
 		if ($types !== []) {
 			$mimeFilter[] = $qb->expr()->in('f.mimetype', $qb->createNamedParameter($types, IQueryBuilder::PARAM_INT_ARRAY));
+		}
+		foreach ($extensions as $extension) {
+			$mimeFilter[] = $qb->expr()->like($qb->func()->lower('f.name'), $qb->createNamedParameter('%.' . $this->db->escapeLikeParameter($extension)));
 		}
 		$qb->andWhere($qb->expr()->orX(...$mimeFilter));
 
@@ -157,16 +160,22 @@ class CandidateFinder {
 	}
 
 	/**
-	 * @return array{0: list<int>, 1: list<int>} mimepart ids, mimetype ids
+	 * @return array{0: list<int>, 1: list<int>, 2: list<string>} mimepart ids, mimetype ids, file name endings
 	 */
 	private function mimeTypeIds(): array {
 		$parts = [];
 		$types = [];
+		$extensions = [];
 		foreach ($this->settings->mimeTypes() as $pattern) {
 			$pattern = strtolower(trim($pattern));
 			if ($pattern === '*' || $pattern === '*/*') {
 				// Everything: match on any mimepart that exists.
-				return [$this->allMimeParts(), []];
+				return [$this->allMimeParts(), [], []];
+			}
+			$extension = FileTypes::extension($pattern);
+			if ($extension !== null) {
+				$extensions[] = $extension;
+				continue;
 			}
 			if (str_ends_with($pattern, '/*')) {
 				$part = substr($pattern, 0, -2);
@@ -177,7 +186,7 @@ class CandidateFinder {
 				$types[] = $this->mimeTypes->getId($pattern);
 			}
 		}
-		return [array_values(array_unique($parts)), array_values(array_unique($types))];
+		return [array_values(array_unique($parts)), array_values(array_unique($types)), array_values(array_unique($extensions))];
 	}
 
 	/**

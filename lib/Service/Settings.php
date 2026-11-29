@@ -46,8 +46,9 @@ class Settings {
 	}
 
 	/** @return list<string> */
+	/** @return list<string> MIME types, MIME groups ("image/*") and file name endings ("*.iso") */
 	public function mimeTypes(): array {
-		return $this->getList('mimetypes', ['image/*', 'video/*']);
+		return $this->getList('mimetypes', FileTypes::defaultPatterns());
 	}
 
 	public function minSizeBytes(): int {

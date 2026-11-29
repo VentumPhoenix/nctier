@@ -434,7 +434,12 @@ cache). For files without a recorded access, the last access is
 A file is a candidate when all of these hold:
 
 - it lives in a user's home under `files/`
-- its MIME type matches the configured list (default: `image/*`, `video/*`)
+- its type matches the configured list. Entries are MIME types
+  (`application/zip`), MIME groups (`image/*`) or file name endings
+  (`*.iso`): Nextcloud knows no MIME type for many large formats such as disk
+  images. The default is the storage hogs: pictures (raw photos included),
+  videos, archives and disk images. Audio, documents and software can be
+  added (`lib/Service/FileTypes.php`)
 - it is at least the minimum size (default 1 MiB, never below 64 KiB)
 - it was last accessed, and last modified, more than *min age* ago (default 60
   days)
@@ -735,7 +740,7 @@ Settings live in app config. Store credentials are encrypted with Nextcloud's
 |---|---|---|
 | store type and connection | — | SFTP, S3 or local directory |
 | mode | `off` | `off` / `dry-run` / `active` |
-| MIME types | `image/*`, `video/*` | patterns or exact types |
+| file types | pictures, videos, archives, disk images | MIME types, groups (`image/*`) or name endings (`*.iso`) |
 | minimum size | 1 MiB | never below 64 KiB |
 | minimum age | 60 days | since last access and last modification |
 | exclusions | none | users, groups, path patterns |

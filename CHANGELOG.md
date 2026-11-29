@@ -9,6 +9,14 @@ versions with a suffix such as `-beta.1` are pre-releases.
 
 ## Unreleased
 
+### Changed
+
+- By default archives (zip, 7z, rar, tar, gz, bz2, xz, zst) and disk images
+  (iso, img, dmg, vmdk, vdi, qcow2, vhd, vhdx) move to cold storage too, not
+  only pictures and videos. File types can also be given as file name
+  endings (`*.iso`), for formats Nextcloud knows no MIME type for. A file
+  type list set before is kept.
+
 ### Fixed
 
 - An object that failed verification before an eviction (right size, wrong

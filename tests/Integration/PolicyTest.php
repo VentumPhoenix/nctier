@@ -41,6 +41,36 @@ final class PolicyTest extends IntegrationTestCase {
 		parent::tearDown();
 	}
 
+	/**
+	 * By default the storage hogs move (design §8.2): pictures, raw photos,
+	 * videos, archives and disk images, also those Nextcloud knows no MIME
+	 * type for. Audio, documents and text stay unless chosen.
+	 */
+	public function testByDefaultTheStorageHogsMove(): void {
+		$this->settings->set('mimetypes', '');
+		$uid = $this->createUser();
+		$files = [
+			'photo.jpg' => true, 'raw.dng' => true, 'clip.mp4' => true, 'backup.zip' => true,
+			'Backup.ISO' => true, 'old.tar.xz' => true, 'vm.qcow2' => true,
+			'song.mp3' => false, 'report.pdf' => false, 'notes.txt' => false,
+		];
+		foreach (array_keys($files) as $name) {
+			$this->age($this->writeFile($uid, $name, self::randomContent(100_000)));
+		}
+
+		$this->tier();
+
+		foreach ($files as $name => $cold) {
+			self::assertSame($cold, $this->placeholderOf($this->file($uid, $name)) !== null, $name . ($cold ? ' should be cold' : ' should stay hot'));
+		}
+
+		$this->settings->set('mimetypes', 'audio/*, *.txt');
+		$this->tier();
+		$this->assertPlaceholder($this->file($uid, 'song.mp3'));
+		$this->assertPlaceholder($this->file($uid, 'notes.txt'));
+		$this->assertNotPlaceholder($this->file($uid, 'report.pdf'));
+	}
+
 	public function testModeOffRunsNothingUnlessAnAdministratorForcesIt(): void {
 		$this->settings->set('mode', 'off');
 		$uid = $this->createUser();
