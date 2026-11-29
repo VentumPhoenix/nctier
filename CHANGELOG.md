@@ -165,7 +165,7 @@ kept; this is tested.
 
 ### Testing
 
-- Every scenario the design promises has a test: 224 of 224 (see
+- Every scenario the design promises has a test: 233 of 233 (see
   `docs/test-coverage.md`), from the placeholder format to crashes at every
   step, a full NAS outage and a randomised model of users and failures.
 - CI runs the whole suite against Nextcloud 31 (MariaDB, PostgreSQL,
