@@ -149,6 +149,12 @@ kept; this is tested.
   a disk image, ended every tiering run when it came up, so the files after
   it were never moved. Such a file now goes on its own, at the start of a
   run.
+- Two processes that indexed the same new file at once could fail on the
+  database's primary key. The index is now written without a transaction
+  and without that race.
+- The time of the last read stayed in the database for every file ever
+  read, also after the file was deleted. The daily housekeeping now removes
+  these rows.
 
 ### Testing
 
