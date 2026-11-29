@@ -7,24 +7,27 @@
 All notable changes to nctier. Versions follow [Semantic Versioning](https://semver.org/);
 versions with a suffix such as `-beta.1` are pre-releases.
 
-## Unreleased
+## 0.1.0-beta.2 — 2026-11-29
+
+Second beta: Nextcloud 31 to 35, what users see in the Files app, and
+German. **Use it only with data that has an independent backup**, and keep
+snapshots of the NAS dataset.
+
+**Updating from 0.1.0-beta.1:** replace the `nctier` folder with the new one
+and run `occ upgrade`. Settings, cold files and the store on the NAS are
+kept; this is tested.
 
 ### Added
 
+- The Files app marks cold files with a cloud and files kept local with a
+  pin. The tab "Cold storage" in the details of a file or folder shows
+  whether it is hot or cold, says why a file is not moved (its type, its
+  size), keeps it local and brings a cold file back.
 - Users can keep files and folders local: they are never moved to cold
   storage, and keeping a cold file local brings it back. A folder kept local
   covers everything in it, also what is moved, copied or restored into it
   later. Only users who may change a file can do this, and administrators
   can switch it off.
-- The state of every file (hot, cold, or hot with a copy on the NAS) is
-  available to the Files app as WebDAV properties, at one database query
-  per folder listing. It is right at once after a copy, an overwrite or a
-  restored version, not only after the next sweep.
-- The Files app marks cold files with a cloud and files kept local with a
-  pin. The tab "Cold storage" in the details of a file or folder shows
-  whether it is hot or cold, says why a file is not moved (its type, its
-  size), keeps it local and brings a cold file back.
-- German translation, informal (de) and formal (de_DE).
 - Support for Nextcloud 32 to 35. The SFTP store works with phpseclib 3,
   which these releases bundle instead of phpseclib 2; the Files app
   integration also registers with version 4 of `@nextcloud/files` (Nextcloud
@@ -32,9 +35,17 @@ versions with a suffix such as `-beta.1` are pre-releases.
   Nextcloud whether server-side encryption is on, as its setting became a
   typed value. CI runs the whole suite against every release and, as an
   early warning, against Nextcloud's development branch.
+- German translation, informal (de) and formal (de_DE).
+- The state of every file (hot, cold, or hot with a copy on the NAS) is
+  available to the Files app as WebDAV properties, at one database query
+  per folder listing. It is right at once after a copy, an overwrite or a
+  restored version, not only after the next sweep.
 - When an SFTP server closes connections right away, the error now
   mentions OpenSSH's PerSourcePenalties (on by default since OpenSSH 9.8),
   which refuses connections for a while after failed logins.
+- An administrator guide (installing, setting up a TrueNAS step by step,
+  running nctier, getting out of trouble), a user guide and a security
+  policy.
 
 ### Changed
 
@@ -125,6 +136,25 @@ versions with a suffix such as `-beta.1` are pre-releases.
   the log next to the error shown on the admin page.
 - A tiering run failed with an exception when the store marker did not
   match or the store was read-only. It now reports why it did not run.
+
+### Testing
+
+- Every scenario the design promises has a test: 224 of 224 (see
+  `docs/test-coverage.md`), from the placeholder format to crashes at every
+  step, a full NAS outage and a randomised model of users and failures.
+- CI runs the whole suite against Nextcloud 31 (MariaDB, PostgreSQL,
+  SQLite, without Redis) and 32 to 35, the browser tests (Files app, admin
+  page) against 31 and 35, server-side encryption switched on, and the
+  upgrade from the previous release. Nextcloud's development branch runs
+  as an early warning.
+
+### Known limitations
+
+- Nextcloud 31 to 35, with a local data directory. No server-side
+  encryption (tiering refuses; switching it on later loses nothing), no
+  object storage as primary storage, no clustered setups.
+- Group folders are served correctly but are not a tiering source yet.
+- English and German.
 
 ## 0.1.0-beta.1 — 2026-11-28
 
