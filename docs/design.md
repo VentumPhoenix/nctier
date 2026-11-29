@@ -508,8 +508,10 @@ the file cold again. A write costs one index lookup; only files of at least
 64 KiB are read, and only their first bytes, through their own storage.
 
 A user can **keep a file or a folder local**. A folder kept local covers
-everything below it. Kept-local files are never uploaded and never evicted,
-and keeping a cold file local brings it back, also over the cache budget.
+everything below it. Kept-local files are never uploaded and never evicted:
+an eviction asks again under the file's lock, just before the swap, so a
+file kept local while it runs stays local. Keeping a cold file local brings
+it back, also over the cache budget.
 So does moving, copying or restoring a cold file from the trash bin into a
 folder kept local, and daily housekeeping brings back whatever is kept local
 but cold all the same (a recall that failed, a change behind Nextcloud's

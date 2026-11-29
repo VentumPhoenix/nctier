@@ -263,6 +263,7 @@ Fix them along with the tests.
 | An overwritten cold file is hot in the file list at once (PUT, chunked upload, a share recipient saving it); restoring its cold version makes it cold again | covered | `KeepLocalTest::testAnOverwrittenColdFileIsHotInTheFileListAtOnce`, `WebDavTest::testChunkedUploadOverAColdFile`, `testShareRecipientSavesASharedColdFile` | |
 | Thumbnails and the viewer show a cold picture from its preview: it stays cold, the preview is no use of it and works offline once made; downloading it brings it back; a folder called "Preview" is no preview route | covered | `WebDavTest::testPreviewsOfColdPicturesLeaveThemCold`, `RequestKindTest` | |
 | A file kept local is never moved; once it is no longer kept local, it moves | covered | `KeepLocalTest::testAFileKeptLocalIsNeverMovedToColdStorage` | |
+| A file kept local while its eviction runs stays local: the eviction checks again under the file's lock, just before the swap | covered | `KeepLocalTest::testAFileKeptLocalDuringAnEvictionStaysLocal` | |
 | A folder kept local covers everything below it, and only that (`Keep` does not cover `Keeper`) | covered | `KeepLocalTest::testAFolderKeptLocalKeepsEverythingInsideLocal` | |
 | Keeping a cold file local brings it back, over the cache budget, for good | covered | `KeepLocalTest::testKeepingAColdFileLocalBringsItBackForGood` | |
 | Keeping a folder local brings back the cold files in it | covered | `KeepLocalTest::testKeepingAFolderLocalBringsBackTheColdFilesInIt` | |

@@ -15,6 +15,7 @@ use OCA\NcTier\BackgroundJob\MaintenanceJob;
 use OCA\NcTier\BackgroundJob\RecallJob;
 use OCA\NcTier\Db\PinRepository;
 use OCA\NcTier\Db\RecallQueue;
+use OCA\NcTier\Service\FaultInjector;
 use OCA\NcTier\Service\FileStateService;
 use OCP\Constants;
 use OCP\IUserManager;
@@ -46,6 +47,24 @@ final class KeepLocalTest extends IntegrationTestCase {
 		Server::get(FileStateService::class)->setPinned($file, $uid, false);
 		$this->tier();
 		$this->assertPlaceholder($this->file($uid, 'a.jpg'));
+	}
+
+	/**
+	 * Kept local while an eviction run is already busy with the file, after
+	 * it was chosen: it stays local all the same.
+	 */
+	public function testAFileKeptLocalDuringAnEvictionStaysLocal(): void {
+		$uid = $this->createUser();
+		$this->age($this->writeFile($uid, 'Album/a.jpg', self::randomContent(200_000)));
+		$this->uploadOnly();
+		Server::get(FaultInjector::class)->onNext('evict.temp_created', function () use ($uid): void {
+			Server::get(FileStateService::class)->setPinned($this->userFolder($uid)->get('Album'), $uid, true);
+		});
+
+		$this->evictOnly();
+
+		$this->assertNotPlaceholder($this->file($uid, 'Album/a.jpg'));
+		$this->assertNoTempFiles(dirname($this->physicalPath($this->file($uid, 'Album/a.jpg'))));
 	}
 
 	public function testAFolderKeptLocalKeepsEverythingInsideLocal(): void {

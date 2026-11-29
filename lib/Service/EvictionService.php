@@ -15,6 +15,7 @@ use OCA\NcTier\Db\FileRow;
 use OCA\NcTier\Db\FileState;
 use OCA\NcTier\Db\ObjectRepository;
 use OCA\NcTier\Db\ObjectState;
+use OCA\NcTier\Db\PinRepository;
 use OCA\NcTier\Placeholder\InvalidPlaceholderException;
 use OCA\NcTier\Placeholder\Placeholder;
 use OCA\NcTier\Store\RemoteStore;
@@ -35,6 +36,7 @@ class EvictionService {
 		private readonly ObjectRepository $objects,
 		private readonly FileIndex $index,
 		private readonly FileResolver $resolver,
+		private readonly PinRepository $pins,
 		private readonly EventLog $events,
 		private readonly FaultInjector $faults,
 		private readonly ILockingProvider $lockingProvider,
@@ -127,6 +129,12 @@ class EvictionService {
 				$lockType = ILockingProvider::LOCK_EXCLUSIVE;
 			} catch (LockedException) {
 				return Outcome::busy('file is in use');
+			}
+
+			// A user may have kept the file local, or a folder above it, since
+			// this run chose it (design §8.5): as late as possible.
+			if ($this->pins->keepsLocalById($row->fileId)) {
+				return Outcome::skipped('kept local by a user');
 			}
 
 			// 6. Atomic swap with post-check.
