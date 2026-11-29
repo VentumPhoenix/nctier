@@ -438,7 +438,7 @@ Each row of the design's failure table, and where it is covered above.
 | Special file names: Unicode, spaces, quotes, very long names, through tier, copy, read, recall and sweep | covered | `LifecycleTest::testUnusualFileNamesGoThroughTheWholeLifecycle` | |
 | PostgreSQL and SQLite as database | covered | the whole integration suite in CI (`dev/docker-compose.postgres.yml`, `dev/docker-compose.sqlite.yml`) | |
 | Nextcloud 32, 33, 34 and 35: the whole integration suite; the browser tests on 31 and 35 (the Files app changed in 33) | covered | CI jobs `releases` and `e2e` (`NEXTCLOUD_IMAGE=nextcloud:<version>-apache`) | |
-| Nextcloud's development branch, as an early warning | covered | CI job `nextcloud-master` (`dev/docker-compose.master.yml`), allowed to fail | |
+| Nextcloud's development branch, as an early warning | covered | CI job `nextcloud-master` (`dev/docker-compose.master.yml`), allowed to fail. A bug of Nextcloud itself that a test cannot avoid is worked around for exactly its error and shown as a warning of the job (trash items with old versions, nextcloud/server#54278) | |
 | Without Redis (APCu only): database locking; the web server's breaker closes with the admin page's connection test | covered | the whole integration suite in CI (`dev/docker-compose.no-redis.yml`) | |
 | Integration tests on PHP other than 8.3 | covered | the whole suite on Nextcloud 35, whose image runs PHP 8.5; unit tests run on 8.1–8.5 | |
 | Upgrade from one nctier version to the next: migrations run, settings are kept, cold files stay cold and read back byte for byte, the Files app sees them cold, sweep and audit are clean | covered | `dev/test-upgrade.sh` from the published 0.1.0-beta.1 (CI job `upgrade`) | |
