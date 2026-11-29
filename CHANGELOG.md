@@ -59,9 +59,16 @@ kept; this is tested.
   days) and an **Advanced** view with every setting. File types are chosen
   by category: pictures, videos, archives, disk images, audio, documents,
   software.
+- Tiering moves the largest files first, which frees the most space within
+  the bytes a run may upload. The search follows the order of an index of
+  Nextcloud's file cache, so it reads one page at a time, however many
+  files the server holds.
 
 ### Fixed
 
+- A user's files after 200 files in an excluded folder or a folder kept
+  local were never moved: a page of files that were all left out ended the
+  search for that user.
 - Testing the connection to a new, empty location on the admin page created
   nctier's directories there, so initialising the store afterwards was
   refused: the location was no longer empty. The test now leaves no layout

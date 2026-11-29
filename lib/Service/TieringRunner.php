@@ -74,14 +74,11 @@ class TieringRunner {
 			$processed = 0;
 
 			foreach ($this->candidates->users($options->user) as $uid => $storageId) {
-				$after = 0;
-				while (true) {
+				$after = null;
+				do {
 					$page = $this->candidates->page($storageId, $this->time->getTime(), $after, self::PAGE);
-					if ($page === []) {
-						break;
-					}
-					foreach ($page as $candidate) {
-						$after = $candidate['fileid'];
+					$after = $page->next;
+					foreach ($page->candidates as $candidate) {
 						if ($options->maxFiles !== null && $processed >= $options->maxFiles) {
 							return $report;
 						}
@@ -108,7 +105,7 @@ class TieringRunner {
 						$options->say(sprintf('upload %s/%s: %s', $uid, $candidate['path'], $outcome));
 						$this->locks->renew('tier', self::LEASE_TTL);
 					}
-				}
+				} while ($after !== null);
 			}
 		} finally {
 			$this->locks->release('tier');

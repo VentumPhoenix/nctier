@@ -74,15 +74,20 @@ class CandidateFinder {
 	}
 
 	/**
-	 * One page of candidates in a home storage, ordered by file id.
+	 * One page of candidates in a home storage, the largest first.
 	 *
-	 * @return list<array{fileid: int, path: string, size: int, mtime: int}>
+	 * That is the order of the file cache's index on storage, size and file
+	 * id, so every page is read from it in order and the query stops after
+	 * $limit rows, however many files the server holds (design §8.2).
+	 *
+	 * @param ?array{size: int, fileid: int} $after where the page starts: the
+	 *        `next` of the page before, null for the first
 	 */
-	public function page(int $storageId, int $now, int $afterFileId, int $limit): array {
+	public function page(int $storageId, int $now, ?array $after, int $limit): CandidatePage {
 		$cutoff = $now - $this->settings->minAgeDays() * 86400;
 		[$parts, $types, $extensions] = $this->mimeTypeIds();
 		if ($parts === [] && $types === [] && $extensions === []) {
-			return [];
+			return new CandidatePage([], null);
 		}
 
 		$qb = $this->db->getQueryBuilder();
@@ -109,9 +114,20 @@ class CandidateFinder {
 				$qb->expr()->isNull('e.upload_time'),
 				$qb->expr()->lte('e.upload_time', $qb->createNamedParameter($cutoff, IQueryBuilder::PARAM_INT)),
 			))
-			->andWhere($qb->expr()->gt('f.fileid', $qb->createNamedParameter($afterFileId, IQueryBuilder::PARAM_INT)))
-			->orderBy('f.fileid', 'ASC')
+			->orderBy('f.size', 'DESC')
+			->addOrderBy('f.fileid', 'DESC')
 			->setMaxResults($limit);
+		if ($after !== null) {
+			// Smaller, or as large with a lower file id: written out, as MySQL
+			// and MariaDB use no index range for (size, fileid) < (?, ?).
+			$qb->andWhere($qb->expr()->orX(
+				$qb->expr()->lt('f.size', $qb->createNamedParameter($after['size'], IQueryBuilder::PARAM_INT)),
+				$qb->expr()->andX(
+					$qb->expr()->eq('f.size', $qb->createNamedParameter($after['size'], IQueryBuilder::PARAM_INT)),
+					$qb->expr()->lt('f.fileid', $qb->createNamedParameter($after['fileid'], IQueryBuilder::PARAM_INT)),
+				),
+			));
+		}
 
 		$mimeFilter = [];
 		if ($parts !== []) {
@@ -128,15 +144,21 @@ class CandidateFinder {
 		$pinnedFolders = $this->pins->pinnedFolderPaths($storageId);
 		$result = $qb->executeQuery();
 		$rows = [];
+		$read = 0;
+		$last = null;
 		while ($row = $result->fetch()) {
+			$read++;
+			$last = ['size' => (int)$row['size'], 'fileid' => (int)$row['fileid']];
 			$path = (string)$row['path'];
+			// Left out here, not in the query; the next page starts after
+			// them all the same.
 			if ($this->isExcludedPath(substr($path, strlen('files/'))) || PinRepository::under($path, $pinnedFolders) !== null) {
 				continue;
 			}
 			$rows[] = ['fileid' => (int)$row['fileid'], 'path' => $path, 'size' => (int)$row['size'], 'mtime' => (int)$row['mtime']];
 		}
 		$result->closeCursor();
-		return $rows;
+		return new CandidatePage($rows, $read < $limit ? null : $last);
 	}
 
 	/**

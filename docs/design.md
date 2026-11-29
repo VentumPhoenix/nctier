@@ -457,8 +457,12 @@ A file is a candidate when all of these hold:
   excludes such files in every folder. Matching too much only keeps files
   local
 
-The selection is a paginated query on the file cache, using its
-storage/mimepart and size indexes.
+The selection is a paginated query on the file cache, the largest files
+first. That is the order of the file cache's index on storage, size and file
+id, so each page is read from the index in order and the query stops after
+one page, however many files the server holds. Files in excluded or
+kept-local folders are left out after the query; the next page starts after
+them all the same.
 
 ### 8.3 Previews before tiering
 

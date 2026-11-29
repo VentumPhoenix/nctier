@@ -341,6 +341,26 @@ final class PolicyTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * Files in excluded or kept-local folders are left out after the query.
+	 * A whole page of them must not end the search: the files after them
+	 * (smaller ones, as the largest come first) move all the same.
+	 */
+	public function testAPageOfFilesThatAreLeftOutDoesNotEndTheSearch(): void {
+		$uid = $this->createUser();
+		for ($i = 0; $i < 205; $i++) {
+			$this->age($this->writeFile($uid, sprintf('Kept/%03d.jpg', $i), self::randomContent(70_000)));
+		}
+		$after = $this->writeFile($uid, 'Later/after.jpg', self::randomContent(66_000));
+		$this->age($after);
+		\OCP\Server::get(\OCA\NcTier\Service\FileStateService::class)->setPinned($this->userFolder($uid)->get('Kept'), $uid, true);
+
+		$report = Server::get(TieringRunner::class)->runUploads(new RunOptions(false, true, $uid));
+
+		self::assertSame(1, $report->counts[Outcome::DONE] ?? 0, 'Only the file after the folder kept local');
+		self::assertNotNull(Server::get(FileIndex::class)->get($after->getId()));
+	}
+
+	/**
 	 * With previews made while the file is local, the gallery keeps working
 	 * when the NAS is off (design §8.3).
 	 */

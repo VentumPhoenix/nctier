@@ -241,6 +241,7 @@ Fix them along with the tests.
 | Path patterns: a folder covers everything in it, `*` and `?` also match across folders, as the admin page explains | covered | `PolicyTest::testPathPatternsAsTheAdminPageExplainsThem` | |
 | Only `files/` in home folders is a source, never `files_trashbin`, `files_versions` (`uploads` and app data follow from the same rule) | covered | `UploadTest::testTrashBinAndVersionsAreNeverTiered` | |
 | Pagination over more files than one page | covered | `PolicyTest::testMoreCandidatesThanFitOnOnePage` | |
+| A whole page of files in a folder kept local (or excluded) does not end the search; the files after it move | covered | `PolicyTest::testAPageOfFilesThatAreLeftOutDoesNotEndTheSearch` | |
 | Previews are generated before tiering and served while the NAS is offline; without them the original would be needed | covered | `PolicyTest::testPreviewsMadeBeforeTieringAreShownWhileTheNasIsOffline` | |
 | Mode `off`: nothing runs, not the background job either; `--force` still can | covered | `PolicyTest::testModeOffRunsNothingUnlessAnAdministratorForcesIt` | |
 | Mode `dry-run`: real runs and the background job change nothing, dry runs report | covered | `PolicyTest::testDryRunModeOnlyReports` | |
