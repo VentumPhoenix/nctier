@@ -6,21 +6,14 @@
  * only by dev/screenshots.sh, which sets NCTIER_SCREENSHOTS=1.
  */
 import { expect, test } from '@playwright/test'
+import { login, openFolder } from './nextcloud.mjs'
 
 test.skip(process.env.NCTIER_SCREENSHOTS !== '1', 'Only for dev/screenshots.sh')
 test.use({ viewport: { width: 1440, height: 900 } })
 
-async function login(page, user, password) {
-	await page.goto('/index.php/login')
-	await page.locator('#user').fill(user)
-	await page.locator('#password').fill(password)
-	await page.locator('form button[type="submit"]').first().click()
-	await page.waitForURL((url) => !url.pathname.endsWith('/login'))
-}
-
 test('the Files app with a cold file and its tab', async ({ page }) => {
 	await login(page, 'e2e-user', 'E2e-Password-7!x')
-	await page.goto('/index.php/apps/files/files?dir=/Holiday')
+	await openFolder(page, '/Holiday')
 	await page.locator('[data-cy-files-list-row-name="cold.jpg"] [data-cy-files-list-row-action="nctier-cold"]').click()
 	await expect(page.getByText('Cold: stored on the NAS.')).toBeVisible()
 	// Let the thumbnails and the preview in the sidebar load.
