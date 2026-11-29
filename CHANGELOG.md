@@ -41,6 +41,10 @@ versions with a suffix such as `-beta.1` are pre-releases.
 
 ### Fixed
 
+- Downloading a folder that holds cold files as a ZIP file while the NAS
+  was offline gave a broken ZIP file. Such a download is now refused before
+  it starts (HTTP 503), like the download of a single cold file; folders
+  without cold files download as always.
 - A thumbnail of a cold picture, or the picture in the viewer, brought the
   whole file back from the NAS when its preview had not been made before it
   went cold, and counted as use of the file. Such previews are now made

@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 217 scenarios below, 213 are covered, none is partial and 4 are
+Of the 220 scenarios below, 216 are covered, none is partial and 4 are
 missing; none of the open ones is P1. The §14 table only refers back to
 rows elsewhere and is not counted.
 
@@ -300,6 +300,8 @@ Fix them along with the tests.
 | Browse, upload, edit, delete keep working; cold files 503; never placeholder bytes | covered | `WebDavTest::testNasOfflineOverHttp`, `FailureModesTest::testOfflineStoreFailsCleanlyAndKeepsEverything` | |
 | Content edited away or deleted while offline is kept as version or trash item | covered | `WebDavTest::testNasOfflineOverHttp` | |
 | Previews of tiered photos while offline | covered | `PolicyTest::testPreviewsMadeBeforeTieringAreShownWhileTheNasIsOffline` | |
+| Browsing a folder of cold files, restoring a cold file from the trash bin and restoring a cold version work offline and show the right state; the content waits for the NAS | covered | `WebDavTest::testBrowsingAndRestoringNeedNoNas` | |
+| A ZIP download with cold files while offline is refused with 503 before it starts (also `?accept=zip` of the Files app), never a broken ZIP file; folders and selections without cold files download as always | covered | `WebDavTest::testZipDownloadWhileTheNasIsOfflineFailsBeforeItStarts` | |
 | Tiering, recall, eviction, GC pause and resume | covered | `FailureModesTest::testEverythingThatNeedsTheNasPausesAndResumes` | |
 | Circuit breaker fails fast and closes again after a successful health check | covered | `FailureModesTest::testCircuitBreakerOpensOnFailureAndClosesWhenTheNasAnswers` | |
 | Offline longer than 30 minutes: administrators notified, not before; withdrawn once back | covered | `NotificationsTest::testOfflineNasIsNotifiedOnlyWhenItStaysOffline` | |
@@ -364,6 +366,7 @@ Fix them along with the tests.
 | Sync clients see no change (ETag, size, mtime, file id of file and folders) | covered | `WebDavTest::testSyncClientsSeeNoChangeThroughTheWholeLifecycle` | |
 | A full `files:scan` after an eviction gives folders a new ETag (directory mtime), never files | covered | documented in design §13; seen in `WebDavTest::testDisablingTheAppWithColdFilesLosesNothing` | |
 | Range requests over HTTP | covered | `WebDavTest::testRangeRequestsOnColdFile` | |
+| Downloading a folder as a ZIP file carries the real content of its cold files | covered | `WebDavTest::testZipDownloadOfAFolderWithColdFiles` | |
 | WebDAV COPY and MOVE of cold files and folders over HTTP: copies are placeholders and read back right, moves keep the file id | covered | `KeepLocalTest::testCopiesOfColdFilesAreColdInTheFileListAtOnce`, `testColdFilesThatArriveInAFolderKeptLocalComeBack`, `testKeptLocalFollowsRenamesAndMoves` | |
 | Shares and public links | covered | `WebDavTest::testSharesAndPublicLinksServeColdFiles` | |
 | `occ files:scan` leaves cold files untouched | covered | `NextcloudFeaturesTest::testFilesScanLeavesColdFilesUntouched` | |

@@ -666,7 +666,9 @@ garbage collection or test objects.
 |---|---|
 | browse, previews of tiered photos | works (previews are local) |
 | upload, edit, delete | works (always local) |
+| restore from the trash bin, restore a version | works (placeholders are moved, not read) |
 | open or download a cold file | fails cleanly with 503 (retryable); never wrong bytes |
+| download a folder with cold files as a ZIP file | refused with 503 before it starts: the NAS is asked once, because a ZIP file is streamed and a file that cannot be read in the middle would only break it. Without cold files it works |
 | tiering, recall, eviction, GC | pause |
 
 A circuit breaker in the distributed cache makes requests fail fast instead of

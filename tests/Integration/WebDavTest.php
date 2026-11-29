@@ -425,6 +425,119 @@ final class WebDavTest extends IntegrationTestCase {
 		self::assertTrue($contentB === $this->dav('GET', $uid, 'b.jpg')['body']);
 	}
 
+	/**
+	 * Folders and placeholders are local: browsing a folder of cold files,
+	 * restoring a cold file from the trash bin and restoring a cold version
+	 * all work while the NAS is offline, and show the right state.
+	 */
+	public function testBrowsingAndRestoringNeedNoNas(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'Album/a.jpg', $a = self::randomContent(300_000));
+		$this->coldFile($uid, 'Album/b.jpg', $b = self::randomContent(300_000));
+		$this->coldFile($uid, 'Album/c.jpg');
+		// The cold content of a.jpg becomes a version, b.jpg goes to the trash.
+		self::assertSame(204, $this->dav('PUT', $uid, 'Album/a.jpg', 'newer content')['status']);
+		$this->loginAsUser($uid);
+		$this->file($uid, 'Album/b.jpg')->delete();
+		$this->logout();
+		$config = $this->stores->config();
+
+		$this->stores->saveConfig(new StoreConfig('local', ['path' => '/srv/nas/not-mounted-' . bin2hex(random_bytes(3))]));
+		$this->stores->markUp();
+		try {
+			$listing = $this->listedStates($uid, 'Album');
+			self::assertSame(['folder', 'cold', 'hot'], [$listing['Album'][0], $listing['c.jpg'][0], $listing['a.jpg'][0]]);
+			self::assertArrayNotHasKey('b.jpg', $listing);
+
+			$this->loginAsUser($uid);
+			$user = Server::get(IUserManager::class)->get($uid);
+			$trash = Server::get(ITrashManager::class);
+			$items = array_values(array_filter($trash->listTrashRoot($user), static fn ($item): bool => $item->getName() === 'b.jpg'));
+			self::assertCount(1, $items);
+			$trash->restoreItem($items[0]);
+			$versions = Server::get(IVersionManager::class);
+			$current = $this->file($uid, 'Album/a.jpg');
+			$older = array_values(array_filter($versions->getVersionsForFile($user, $current),
+				static fn ($version): bool => (int)$version->getRevisionId() !== $current->getMTime()));
+			self::assertCount(1, $older);
+			$versions->rollback($older[0]);
+			$this->logout();
+
+			$listing = $this->listedStates($uid, 'Album');
+			self::assertSame('cold', $listing['b.jpg'][0], 'Restored from the trash bin while offline');
+			self::assertSame('cold', $listing['a.jpg'][0], 'Its cold version restored while offline');
+			self::assertSame(503, $this->dav('GET', $uid, 'Album/b.jpg')['status'], 'Its content waits for the NAS');
+		} finally {
+			$this->stores->saveConfig($config);
+			$this->nasIsBack();
+		}
+
+		self::assertTrue($a === $this->dav('GET', $uid, 'Album/a.jpg')['body']);
+		self::assertTrue($b === $this->dav('GET', $uid, 'Album/b.jpg')['body']);
+	}
+
+	/**
+	 * Downloading a folder as a ZIP file (the Files app's "Download" of a
+	 * folder) carries the real content of its cold files.
+	 */
+	public function testZipDownloadOfAFolderWithColdFiles(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'Trip/cold.jpg', $cold = self::randomContent(300_000));
+		$this->writeFile($uid, 'Trip/hot.txt', $hot = 'not tiered');
+
+		$response = $this->dav('GET', $uid, 'Trip', null, ['Accept' => 'application/zip']);
+		self::assertSame(200, $response['status'], substr($response['body'], 0, 500));
+
+		$path = tempnam(sys_get_temp_dir(), 'nctier-zip');
+		file_put_contents($path, $response['body']);
+		try {
+			$zip = new \ZipArchive();
+			self::assertTrue($zip->open($path) === true, 'A valid ZIP file');
+			$entries = [];
+			for ($i = 0; $i < $zip->numFiles; $i++) {
+				$entries[basename((string)$zip->getNameIndex($i))] = $zip->getFromIndex($i);
+			}
+			$zip->close();
+		} finally {
+			unlink($path);
+		}
+		self::assertTrue(($entries['cold.jpg'] ?? null) === $cold, 'The cold file with its real content');
+		self::assertSame($hot, $entries['hot.txt'] ?? null);
+	}
+
+	/**
+	 * A ZIP file is streamed: a cold file that cannot be read in the middle
+	 * would only break it. While the NAS is offline, a ZIP download that
+	 * contains cold files is refused before it starts; one without cold files
+	 * works as always.
+	 */
+	public function testZipDownloadWhileTheNasIsOfflineFailsBeforeItStarts(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'Trip/cold.jpg');
+		$this->writeFile($uid, 'Trip/hot.txt', 'not tiered');
+		$this->writeFile($uid, 'Notes/hot.txt', 'only hot files');
+		$config = $this->stores->config();
+
+		$this->stores->saveConfig(new StoreConfig('local', ['path' => '/srv/nas/not-mounted-' . bin2hex(random_bytes(3))]));
+		$this->stores->markUp();
+		try {
+			$refused = $this->dav('GET', $uid, 'Trip', null, ['Accept' => 'application/zip']);
+			self::assertSame(503, $refused['status'], 'Refused before the first byte');
+			self::assertStringStartsNotWith('PK', $refused['body'], 'No ZIP file');
+			self::assertSame(503, $this->request('GET', $this->davUrl($uid, 'Trip') . '?accept=zip', $uid)['status'], 'Also the way the Files app asks');
+
+			self::assertSame(200, $this->dav('GET', $uid, 'Notes', null, ['Accept' => 'application/zip'])['status'], 'No cold file, no NAS needed');
+			$hotOnly = $this->request('GET', $this->davUrl($uid, 'Trip') . '?accept=zip&files=' . rawurlencode((string)json_encode(['hot.txt'])), $uid);
+			self::assertSame(200, $hotOnly['status'], 'Only the hot file chosen');
+			self::assertStringStartsWith('PK', $hotOnly['body']);
+		} finally {
+			$this->stores->saveConfig($config);
+			$this->nasIsBack();
+		}
+
+		self::assertSame(200, $this->dav('GET', $uid, 'Trip', null, ['Accept' => 'application/zip'])['status'], 'Works again once the NAS is back');
+	}
+
 	public function testSharesAndPublicLinksServeColdFiles(): void {
 		$owner = $this->createUser();
 		$recipient = $this->createUser();

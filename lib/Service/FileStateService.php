@@ -205,7 +205,7 @@ class FileStateService {
 	 * Make the index say what the file on disk is: cold with its object, or
 	 * hot (no row). Only what is certain is written; a damaged or unreadable
 	 * file is left to the sweep. Reads the file's first bytes through its own
-	 * storage, without a database query.
+	 * storage; only for a placeholder it asks the database for its object.
 	 */
 	private function syncIndex(File $node, ?FileRow $row): void {
 		$located = TieringWrapper::below($node->getStorage(), $node->getInternalPath());
@@ -231,6 +231,38 @@ class FileStateService {
 		}
 		$this->index->put((int)$node->getId(), $object->id, FileState::COLD, $wrapper->getCache()->getNumericStorageId(),
 			$placeholder->size, $placeholder->mtime, 0, null, $this->time->getTime());
+	}
+
+	/**
+	 * A cold file in what a ZIP download of a folder contains: all of it, or
+	 * the entries named. Index queries only.
+	 *
+	 * @param list<string> $names
+	 */
+	public function aColdFileIn(Folder $folder, array $names): ?int {
+		$nodes = [];
+		foreach ($names === [] ? [null] : $names as $name) {
+			try {
+				$nodes[] = $name === null ? $folder : $folder->get($name);
+			} catch (\Throwable) {
+				// Not there: the download itself reports it.
+			}
+		}
+		foreach ($nodes as $node) {
+			$fileId = (int)$node->getId();
+			if ($node instanceof File) {
+				if ($this->index->get($fileId)?->state === FileState::COLD) {
+					return $fileId;
+				}
+				continue;
+			}
+			$location = $this->pins->location($fileId);
+			$cold = $location === null ? [] : $this->pins->coldFilesBelow($location['storage'], $location['path'], 1);
+			if ($cold !== []) {
+				return $cold[0];
+			}
+		}
+		return null;
 	}
 
 	/**
