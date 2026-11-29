@@ -141,6 +141,10 @@ stays on the NAS after it is no longer used (30 days, then 30 days in the
 NAS trash). The [configuration reference](design.md#12-configuration-reference)
 lists them all.
 
+Excluded folders are relative to each user's files. A folder keeps
+everything in it local; `*` and `?` also match across folders, so `*.tmp`
+keeps such files local in every folder.
+
 ### 4.4 The first run
 
 1. Set the mode to **Dry run** and click **Show what would be moved**: the

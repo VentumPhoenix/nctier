@@ -59,6 +59,7 @@
     "Users may keep files and folders local (\"Never move to cold storage\" in the Files app)" : "Benutzer dürfen Dateien und Ordner lokal behalten („Nie in den Kaltspeicher verschieben“ in der Dateien-App)",
     "Minimum size (KiB)" : "Mindestgröße (KiB)",
     "Excluded folders (comma separated, relative to each user)" : "Ausgenommene Ordner (durch Kommas getrennt, relativ zu jedem Benutzer)",
+    "A folder includes everything in it. * and ? also match across folders: *.tmp excludes such files in every folder." : "Ein Ordner schließt alles darin ein. * und ? passen auch über Ordnergrenzen hinweg: *.tmp nimmt solche Dateien in jedem Ordner aus.",
     "Only these groups (empty = everybody)" : "Nur diese Gruppen (leer = alle)",
     "Excluded groups" : "Ausgenommene Gruppen",
     "Excluded users" : "Ausgenommene Benutzer",

@@ -238,6 +238,30 @@ final class PolicyTest extends IntegrationTestCase {
 	 * Nextcloud's knowledge stays hot too (design §8.1).
 	 */
 	/**
+	 * Path patterns as the admin page explains them: a folder covers
+	 * everything in it, and * and ? also match across folders.
+	 */
+	public function testPathPatternsAsTheAdminPageExplainsThem(): void {
+		$this->settings->set('exclude_paths', 'Documents, *.tmp, Work/202?/*');
+		$finder = Server::get(\OCA\NcTier\Service\CandidateFinder::class);
+
+		$cases = [
+			'Documents/a.jpg' => true,
+			'Documents/Deep/Down/a.jpg' => true,
+			'DocumentsOld/a.jpg' => false,
+			'a.tmp' => true,
+			'Photos/2026/a.tmp' => true,
+			'Work/2025/a.jpg' => true,
+			'Work/2025/Deep/a.jpg' => true,
+			'Work/1999/a.jpg' => false,
+			'Photos/a.jpg' => false,
+		];
+		foreach ($cases as $path => $excluded) {
+			self::assertSame($excluded, $finder->isExcludedPath($path), $path);
+		}
+	}
+
+	/**
 	 * The daily housekeeping forgets the reads of deleted files, also when no
 	 * store is set up, so the table does not grow for ever.
 	 */

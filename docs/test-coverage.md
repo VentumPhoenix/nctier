@@ -238,6 +238,7 @@ Fix them along with the tests.
 | Minimum size can never be set below 64 KiB | covered | `PolicyTest::testMinimumSizeIsNeverBelow64KiB` | |
 | Recently modified but long unread, and the reverse: neither is a candidate | covered | `PolicyTest::testARecentReadOrARecentChangeKeepsAFileHot` | |
 | Exclusions by user, group, path pattern; included groups | covered | `PolicyTest::testUsersGroupsAndPathsCanBeExcluded` | |
+| Path patterns: a folder covers everything in it, `*` and `?` also match across folders, as the admin page explains | covered | `PolicyTest::testPathPatternsAsTheAdminPageExplainsThem` | |
 | Only `files/` in home folders is a source, never `files_trashbin`, `files_versions` (`uploads` and app data follow from the same rule) | covered | `UploadTest::testTrashBinAndVersionsAreNeverTiered` | |
 | Pagination over more files than one page | covered | `PolicyTest::testMoreCandidatesThanFitOnOnePage` | |
 | Previews are generated before tiering and served while the NAS is offline; without them the original would be needed | covered | `PolicyTest::testPreviewsMadeBeforeTieringAreShownWhileTheNasIsOffline` | |

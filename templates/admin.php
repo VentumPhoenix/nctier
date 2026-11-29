@@ -108,6 +108,7 @@
 
 		<label data-level="advanced"><?php p($l->t('Minimum size (KiB)')); ?> <input type="number" name="min_size_kib" min="64" placeholder="1024"></label>
 		<label data-level="advanced"><?php p($l->t('Excluded folders (comma separated, relative to each user)')); ?> <input type="text" name="exclude_paths" placeholder="Documents, Work/*"></label>
+		<p class="settings-hint" data-level="advanced"><?php p($l->t('A folder includes everything in it. * and ? also match across folders: *.tmp excludes such files in every folder.')); ?></p>
 		<label data-level="advanced"><?php p($l->t('Only these groups (empty = everybody)')); ?> <input type="text" name="include_groups"></label>
 		<label data-level="advanced"><?php p($l->t('Excluded groups')); ?> <input type="text" name="exclude_groups"></label>
 		<label data-level="advanced"><?php p($l->t('Excluded users')); ?> <input type="text" name="exclude_users"></label>

@@ -451,7 +451,11 @@ A file is a candidate when all of these hold:
 - it is at least the minimum size (default 1 MiB, never below 64 KiB)
 - it was last accessed, and last modified, more than *min age* ago (default 60
   days)
-- it is not excluded by user, group or path rules
+- it is not excluded by user, group or path rules. Path patterns are
+  relative to the user's files; a folder excludes everything below it, and
+  `*` and `?` also match `/` (`fnmatch` without `FNM_PATHNAME`), so `*.tmp`
+  excludes such files in every folder. Matching too much only keeps files
+  local
 
 The selection is a paginated query on the file cache, using its
 storage/mimepart and size indexes.
@@ -802,7 +806,7 @@ Settings live in app config. Store credentials are encrypted with Nextcloud's
 | file types | pictures, videos, archives, disk images | MIME types, groups (`image/*`) or name endings (`*.iso`) |
 | minimum size | 1 MiB | never below 64 KiB |
 | minimum age | 60 days | since last access and last modification |
-| exclusions | none | users, groups, path patterns |
+| exclusions | none | users, groups, path patterns (§8.2) |
 | only these groups | everybody | |
 | file system access times | on | reads the file system saw count as use (§8.1) |
 | previews before tiering | on | sizes 256 (crop), 1024 |
