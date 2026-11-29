@@ -187,6 +187,13 @@ final class KeepLocalTest extends IntegrationTestCase {
 		self::assertSame(['folder', 'false'], $seen['Sub'], 'Folders are always hot');
 	}
 
+	public function testTheFilesAppLoadsTheColdStorageScript(): void {
+		$uid = $this->createUser();
+		$page = $this->request('GET', self::$base . '/index.php/apps/files/', $uid);
+		self::assertSame(200, $page['status']);
+		self::assertStringContainsString('nctier/js/nctier-files', $page['body']);
+	}
+
 	public function testPinsOfDeletedFilesAreForgotten(): void {
 		$uid = $this->createUser();
 		$file = $this->writeFile($uid, 'a.jpg', self::randomContent(1000));

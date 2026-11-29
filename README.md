@@ -32,6 +32,8 @@ from the NAS. Everything that only looks at metadata, including
 |---|---|
 | Uploads | always go to local disk, also while the NAS is offline |
 | Previews | generated before a file is tiered and kept locally, so photo libraries stay browsable while the NAS is offline |
+| Folders | always stay local, so browsing never waits for the NAS |
+| Files app | cold files carry a cloud; the *Cold storage* tab in a file's details shows its state and has *Never move this file to cold storage* |
 | Opening a cold file | streamed from the NAS (range requests work), then kept locally for a while |
 | NAS offline | cold files fail with a retryable error (HTTP 503), never with wrong data |
 
@@ -151,7 +153,12 @@ dev/setup.sh                 # start Nextcloud 31, database, Redis and test NAS 
 dev/test-unit.sh             # unit tests (no Nextcloud needed)
 dev/test-integration.sh      # integration, WebDAV and model-based tests inside Nextcloud
 python3 tools/test_nctier_restore.py   # disaster-recovery tool
+dev/build-js.sh              # rebuild js/nctier-files.js from src/ after changing it
 ```
+
+The Files app integration (`src/files.js`) is bundled with esbuild into
+`js/nctier-files.js`, which is committed, so that installing the app needs
+no build. CI rebuilds it and fails if it differs from the source.
 
 The model-based test runs a random sequence of user actions, tiering steps,
 crashes and NAS outages and checks the data-safety invariants after every

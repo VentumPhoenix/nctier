@@ -10,7 +10,10 @@ declare(strict_types=1);
 namespace OCA\NcTier\AppInfo;
 
 use OCA\DAV\Events\SabrePluginAddEvent;
+use OCA\Files\Event\LoadAdditionalScriptsEvent;
+use OCA\Files\Event\LoadSidebar;
 use OCA\NcTier\Listener\AccessListener;
+use OCA\NcTier\Listener\FilesScriptsListener;
 use OCA\NcTier\Listener\FilesystemSetupListener;
 use OCA\NcTier\Listener\SabrePluginListener;
 use OCA\NcTier\Notification\Notifier;
@@ -34,6 +37,8 @@ class Application extends App implements IBootstrap {
 		$context->registerNotifierService(Notifier::class);
 		// The Files app: cold or hot, and keeping files local (design §8.5).
 		$context->registerEventListener(SabrePluginAddEvent::class, SabrePluginListener::class);
+		$context->registerEventListener(LoadAdditionalScriptsEvent::class, FilesScriptsListener::class);
+		$context->registerEventListener(LoadSidebar::class, FilesScriptsListener::class);
 	}
 
 	public function boot(IBootContext $context): void {

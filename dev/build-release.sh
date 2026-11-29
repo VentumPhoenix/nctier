@@ -35,7 +35,8 @@ git archive --format=tar --prefix=nctier/ "$ref" \
 # The archive must hold the app, and nothing from development.
 listing="$(tar -tzf "$out/$name")"
 for required in nctier/appinfo/info.xml nctier/appinfo/routes.php nctier/lib/AppInfo/Application.php \
-	nctier/templates/admin.php nctier/js/admin.js nctier/css/admin.css nctier/img/app.svg; do
+	nctier/templates/admin.php nctier/js/admin.js nctier/css/admin.css nctier/img/app.svg \
+	nctier/js/nctier-files.js; do
 	if ! grep -qx "$required" <<<"$listing"; then
 		echo "Missing in the archive: $required" >&2
 		exit 1

@@ -1,0 +1,112 @@
+Bundled license information:
+
+ieee754/index.js:
+  /*! ieee754. BSD-3-Clause License. Feross Aboukhadijeh <https://feross.org/opensource> */
+
+buffer/index.js:
+  /*!
+   * The buffer module from node.js, for the browser.
+   *
+   * @author   Feross Aboukhadijeh <https://feross.org>
+   * @license  MIT
+   */
+
+safe-buffer/index.js:
+  /*! safe-buffer. MIT License. Feross Aboukhadijeh <https://feross.org/opensource> */
+
+escape-html/index.js:
+  /*!
+   * escape-html
+   * Copyright(c) 2012-2013 TJ Holowaychuk
+   * Copyright(c) 2015 Andreas Lubbe
+   * Copyright(c) 2015 Tiancheng "Timothy" Gu
+   * MIT Licensed
+   */
+
+@nextcloud/event-bus/dist/index.mjs:
+  /*!
+   * SPDX-FileCopyrightText: 2019 Nextcloud GmbH and Nextcloud contributors
+   * SPDX-License-Identifier: GPL-3.0-or-later
+   */
+
+@nextcloud/router/dist/index.mjs:
+  /*!
+   * SPDX-FileCopyrightText: 2025 Nextcloud GmbH and Nextcloud contributors
+   * SPDX-License-Identifier: GPL-3.0-or-later
+   */
+
+@nextcloud/auth/dist/index.mjs:
+  /*!
+   * SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
+   * SPDX-License-Identifier: GPL-3.0-or-later
+   */
+
+@nextcloud/sharing/dist/public.js:
+  /*!
+   * SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
+   * SPDX-License-Identifier: GPL-3.0-or-later
+   */
+
+webdav/dist/web/index.js:
+  /*! For license information please see index.js.LICENSE.txt */
+
+dompurify/dist/purify.es.mjs:
+  /*! @license DOMPurify 3.5.0 | (c) Cure53 and other contributors | Released under the Apache license 2.0 and Mozilla Public License 2.0 | github.com/cure53/DOMPurify/blob/3.5.0/LICENSE */
+  /*! regenerator-runtime -- Copyright (c) 2014-present, Facebook, Inc. -- license (MIT): https://github.com/babel/babel/blob/main/packages/babel-helpers/LICENSE */
+
+@nextcloud/l10n/dist/chunks/translation-DoG5ZELJ.mjs:
+  /*!
+   * SPDX-FileCopyrightText: 2019 Nextcloud GmbH and Nextcloud contributors
+   * SPDX-License-Identifier: GPL-3.0-or-later
+   */
+
+@nextcloud/l10n/dist/chunks/translation-DoG5ZELJ.mjs:
+  /*!
+   * SPDX-FileCopyrightText: 2022 Nextcloud GmbH and Nextcloud contributors
+   * SPDX-License-Identifier: GPL-3.0-or-later
+   */
+
+@nextcloud/l10n/dist/chunks/translation-DoG5ZELJ.mjs:
+  /*!
+   * SPDX-FileCopyrightText: 2019 Nextcloud GmbH and Nextcloud contributors
+   * SPDX-License-Identifier: GPL-3.0-or-later
+   */
+
+@nextcloud/l10n/dist/index.mjs:
+  /*!
+   * SPDX-FileCopyrightText: 2022 Nextcloud GmbH and Nextcloud contributors
+   * SPDX-License-Identifier: GPL-3.0-or-later
+   */
+
+@nextcloud/l10n/dist/index.mjs:
+  /*!
+   * SPDX-FileCopyrightText: 2025 Nextcloud GmbH and Nextcloud contributors
+   * SPDX-License-Identifier: GPL-3.0-or-later
+   */
+
+@nextcloud/files/dist/index.mjs:
+  /*!
+   * SPDX-FileCopyrightText: 2019 Nextcloud GmbH and Nextcloud contributors
+   * SPDX-License-Identifier: GPL-3.0-or-later
+   */
+
+@nextcloud/files/dist/index.mjs:
+  /*!
+   * SPDX-FileCopyrightText: 2019 Nextcloud GmbH and Nextcloud contributors
+   * SPDX-License-Identifier: GPL-3.0-or-later
+   */
+
+@nextcloud/files/dist/index.mjs:
+  /*!
+   * SPDX-FileCopyrightText: 2019 Nextcloud GmbH and Nextcloud contributors
+   * SPDX-License-Identifier: GPL-3.0-or-later
+   */
+
+@nextcloud/files/dist/index.mjs:
+  /*!
+   * SPDX-FileCopyrightText: 2023 Nextcloud GmbH and Nextcloud contributors
+   * SPDX-License-Identifier: AGPL-3.0-or-later
+   */
+
+@nextcloud/files/dist/index.mjs:
+  /*! http://mths.be/fromcodepoint v0.1.0 by @mathias */

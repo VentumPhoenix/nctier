@@ -18,6 +18,10 @@ versions with a suffix such as `-beta.1` are pre-releases.
 - The state of every file (hot, cold, or hot with a copy on the NAS) is
   available to the Files app as WebDAV properties, at one database query
   per folder listing.
+- The Files app marks cold files with a cloud and files kept local with a
+  pin. The tab "Cold storage" in the details of a file or folder shows
+  whether it is hot or cold, says why a file is not moved (its type, its
+  size), keeps it local and brings a cold file back.
 
 ### Changed
 
