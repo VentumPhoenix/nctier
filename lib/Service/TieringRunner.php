@@ -15,6 +15,7 @@ use OCA\NcTier\Db\FileRow;
 use OCA\NcTier\Db\FileState;
 use OCA\NcTier\Db\ObjectRepository;
 use OCA\NcTier\Db\ObjectState;
+use OCA\NcTier\Db\PinRepository;
 use OCA\NcTier\Store\RemoteStore;
 use OCA\NcTier\Store\StoreUnavailableException;
 use OCA\NcTier\Stream\Throttle;
@@ -43,6 +44,7 @@ class TieringRunner {
 		private readonly ObjectRepository $objects,
 		private readonly SelfTest $selfTest,
 		private readonly JobLock $locks,
+		private readonly PinRepository $pins,
 		private readonly ITimeFactory $time,
 		private readonly IConfig $config,
 		private readonly LoggerInterface $logger,
@@ -154,9 +156,14 @@ class TieringRunner {
 			/** @var list<array{0: FileRow, 1: int}> $kept settled files kept for now, with their last use */
 			$kept = [];
 			$after = 0;
+			$anyPins = $this->pins->count() > 0;
 			while (($rows = $this->index->findSettledCached($now - $settle, self::PAGE, $after)) !== []) {
 				foreach ($rows as $row) {
 					$after = $row->fileId;
+					if ($anyPins && $this->pins->keepsLocalById($row->fileId)) {
+						// Kept local by a user (design §8.5), whatever the budget.
+						continue;
+					}
 					if ($this->isEvictable($row, $now)) {
 						if (!$evict($row)) {
 							return $report;

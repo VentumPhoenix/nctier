@@ -74,6 +74,29 @@ final class FileTypes {
 	}
 
 	/**
+	 * Does a file of this MIME type and name match one of the patterns?
+	 *
+	 * @param list<string> $patterns
+	 */
+	public static function matches(array $patterns, string $mimeType, string $name): bool {
+		$mimeType = strtolower($mimeType);
+		$name = strtolower($name);
+		foreach ($patterns as $pattern) {
+			$pattern = strtolower(trim($pattern));
+			$extension = self::extension($pattern);
+			if ($extension !== null) {
+				if (str_ends_with($name, '.' . $extension)) {
+					return true;
+				}
+			} elseif ($pattern === '*' || $pattern === '*/*' || $pattern === $mimeType
+				|| (str_ends_with($pattern, '/*') && str_starts_with($mimeType, substr($pattern, 0, -1)))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * The file name ending of a "*.ext" pattern, or null for a MIME pattern.
 	 */
 	public static function extension(string $pattern): ?string {

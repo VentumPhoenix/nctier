@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\NcTier\BackgroundJob;
 
+use OCA\NcTier\Db\PinRepository;
 use OCA\NcTier\Db\RecallQueue;
 use OCA\NcTier\Service\JobLock;
 use OCA\NcTier\Service\Outcome;
@@ -31,6 +32,7 @@ class RecallJob extends TimedJob {
 		ITimeFactory $time,
 		private readonly RecallQueue $queue,
 		private readonly RecallService $recall,
+		private readonly PinRepository $pins,
 		private readonly StoreProvider $stores,
 		private readonly JobLock $locks,
 		private readonly LoggerInterface $logger,
@@ -49,7 +51,8 @@ class RecallJob extends TimedJob {
 				if (time() > $deadline || $this->stores->isMarkedDown()) {
 					break;
 				}
-				$outcome = $this->recall->recallFile($fileId, true);
+				// A file kept local by a user comes back whatever the cache budget.
+				$outcome = $this->recall->recallFile($fileId, !$this->pins->keepsLocalById($fileId));
 				if ($outcome->isDone() || $outcome->status === Outcome::SKIPPED) {
 					$this->queue->remove($fileId);
 					continue;

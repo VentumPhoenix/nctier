@@ -24,7 +24,7 @@ Set it up under Administration settings → Cold storage. Start in dry-run mode 
 
 Update nctier before updating Nextcloud: while the app is disabled, cold files cannot be opened.
 	]]></description>
-	<version>0.1.0-beta.1</version>
+	<version>0.1.0-beta.2</version>
 	<licence>agpl</licence>
 	<author homepage="https://github.com/VentumPhoenix">VentumPhoenix</author>
 	<namespace>NcTier</namespace>

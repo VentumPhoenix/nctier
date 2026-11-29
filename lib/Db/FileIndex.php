@@ -180,6 +180,26 @@ class FileIndex {
 	/**
 	 * @return array<string, array{count: int, bytes: int}> keyed by state name
 	 */
+	/**
+	 * The index state of every child of a folder (null for hot files), in one
+	 * query, for folder listings.
+	 *
+	 * @return array<int, ?int>
+	 */
+	public function statesOfChildren(int $folderId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('f.fileid', 'n.state')->from('filecache', 'f')
+			->leftJoin('f', self::TABLE, 'n', $qb->expr()->eq('n.fileid', 'f.fileid'))
+			->where($qb->expr()->eq('f.parent', $qb->createNamedParameter($folderId, IQueryBuilder::PARAM_INT)));
+		$result = $qb->executeQuery();
+		$states = [];
+		while ($row = $result->fetch()) {
+			$states[(int)$row['fileid']] = $row['state'] === null ? null : (int)$row['state'];
+		}
+		$result->closeCursor();
+		return $states;
+	}
+
 	public function statistics(): array {
 		// Only files that still exist: rows of deleted files stay until the
 		// next sweep removes them, and must not count towards the cache budget.

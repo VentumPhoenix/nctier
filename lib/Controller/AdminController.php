@@ -71,6 +71,7 @@ class AdminController extends Controller {
 		'never_delete' => self::YES_NO,
 		'read_only_store' => self::YES_NO,
 		'use_fs_atime' => self::YES_NO,
+		'allow_user_pins' => self::YES_NO,
 	];
 
 	/** Store options per type; secrets are kept when the form sends them empty. */

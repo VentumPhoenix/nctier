@@ -466,6 +466,35 @@ is offline.
 - Recall on access (default on), cache budget (default 20 GiB), cache TTL
   (default 30 days), minimum free local space (default 10 GiB).
 
+### 8.5 What users see, and keeping files local
+
+Only files move. Folders always stay on the server, so browsing never needs
+the NAS. A cold picture keeps its previews on the server (§8.3), so photo
+libraries show thumbnails and full-screen previews; the original is fetched
+from the NAS when somebody opens or downloads it.
+
+Every file has a state:
+
+- **hot**: only on the server
+- **cached**: on the server, with a verified copy on the NAS (after an upload
+  that has not settled yet, or after a recall)
+- **cold**: a placeholder; the content is on the NAS
+
+The Files app shows it. The file list marks cold files with a cloud and
+files kept local with a pin. The sidebar tab "Cold storage" shows the state,
+says why a file is not moved (its type, its size), has the box "Never move
+this file to cold storage" and, for a cold file, "Bring it back now". Both
+come from WebDAV properties, `nc:nctier-state` (`hot`, `cached`, `cold`,
+`folder`) and `nc:nctier-pinned`; a folder listing costs one database query
+for all its children.
+
+A user can **keep a file or a folder local**. A folder kept local covers
+everything below it. Kept-local files are never uploaded and never evicted,
+and keeping a cold file local brings it back, also over the cache budget.
+Pins are stored by file id (`nctier_pins`), so they survive renames and
+moves; pins of deleted files are removed daily. Only users who may change a
+file can keep it local, and the administrator can switch the feature off.
+
 ---
 
 ## 9. References and garbage collection
@@ -728,6 +757,7 @@ prominently.
 | `nctier_runs` | id | job runs and sweeps: kind, status, timestamps, stats, nonce |
 | `nctier_log` | id | audit trail of state transitions (pruned after N days) |
 | `nctier_leases` | name | mutual exclusion for jobs |
+| `nctier_pins` | fileid | files and folders users keep local (§8.5) |
 
 Settings live in app config. Store credentials are encrypted with Nextcloud's
 `ICrypto` and flagged as sensitive.
@@ -757,6 +787,7 @@ Settings live in app config. Store credentials are encrypted with Nextcloud's
 | never delete | off | disables GC entirely |
 | read-only store | off | for intentional clones |
 | SFTP verification | auto | remote hash if exec works, else read-back |
+| users may keep files local | on | §8.5 |
 
 ---
 

@@ -67,6 +67,16 @@ class RecallQueue {
 			->executeStatement();
 	}
 
+	public function isQueued(int $fileId): bool {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('fileid')->from(self::TABLE)
+			->where($qb->expr()->eq('fileid', $qb->createNamedParameter($fileId, IQueryBuilder::PARAM_INT)));
+		$result = $qb->executeQuery();
+		$found = $result->fetchOne() !== false;
+		$result->closeCursor();
+		return $found;
+	}
+
 	public function attempts(int $fileId): int {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('attempts')->from(self::TABLE)

@@ -136,6 +136,11 @@ class Settings {
 		return $this->getBool('never_delete', false);
 	}
 
+	/** May users keep their own files and folders local (design §8.5)? */
+	public function allowUserPins(): bool {
+		return $this->getBool('allow_user_pins', true);
+	}
+
 	public function readOnlyStore(): bool {
 		return $this->getBool('read_only_store', false);
 	}

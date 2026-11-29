@@ -9,6 +9,16 @@ versions with a suffix such as `-beta.1` are pre-releases.
 
 ## Unreleased
 
+### Added
+
+- Users can keep files and folders local: they are never moved to cold
+  storage, and keeping a cold file local brings it back. A folder kept local
+  covers everything in it. Only users who may change a file can do this,
+  and administrators can switch it off.
+- The state of every file (hot, cold, or hot with a copy on the NAS) is
+  available to the Files app as WebDAV properties, at one database query
+  per folder listing.
+
 ### Changed
 
 - By default archives (zip, 7z, rar, tar, gz, bz2, xz, zst) and disk images

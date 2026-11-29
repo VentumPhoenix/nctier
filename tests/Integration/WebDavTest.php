@@ -30,6 +30,8 @@ use OCP\Share\IShare;
  * reads happen in a web request, not on the command line.
  */
 final class WebDavTest extends IntegrationTestCase {
+	use HttpClient;
+
 	private const BASE = 'http://localhost';
 	private const PROPFIND = '<?xml version="1.0"?>'
 		. '<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop>'
@@ -497,58 +499,6 @@ final class WebDavTest extends IntegrationTestCase {
 		}
 		self::assertNotSame('', $props['d:getetag']);
 		return $props;
-	}
-
-	/**
-	 * @param array<string, string> $headers
-	 * @return array{status: int, headers: array<string, string>, body: string}
-	 */
-	private function dav(string $method, string $uid, string $path, ?string $body = null, array $headers = []): array {
-		$encoded = implode('/', array_map('rawurlencode', explode('/', $path)));
-		return $this->request($method, self::BASE . '/remote.php/dav/files/' . rawurlencode($uid) . '/' . $encoded, $uid, $body, $headers);
-	}
-
-	/**
-	 * @param array<string, string> $headers
-	 * @return array{status: int, headers: array<string, string>, body: string}
-	 */
-	private function request(string $method, string $url, ?string $uid, ?string $body = null, array $headers = []): array {
-		$curl = curl_init($url);
-		$received = [];
-		$lines = ['Expect:'];
-		if ($body !== null && !isset($headers['Content-Type'])) {
-			$headers['Content-Type'] = 'application/octet-stream';
-		}
-		foreach ($headers as $name => $value) {
-			$lines[] = $name . ': ' . $value;
-		}
-		curl_setopt_array($curl, [
-			CURLOPT_CUSTOMREQUEST => $method,
-			CURLOPT_RETURNTRANSFER => true,
-			CURLOPT_FOLLOWLOCATION => true,
-			CURLOPT_TIMEOUT => 120,
-			CURLOPT_HTTPHEADER => $lines,
-			CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$received): int {
-				$parts = explode(':', $line, 2);
-				if (count($parts) === 2) {
-					$received[strtolower(trim($parts[0]))] = trim($parts[1]);
-				}
-				return strlen($line);
-			},
-		]);
-		if ($uid !== null) {
-			curl_setopt($curl, CURLOPT_USERPWD, $uid . ':' . $this->password($uid));
-		}
-		if ($body !== null) {
-			curl_setopt($curl, CURLOPT_POSTFIELDS, $body);
-		}
-		$response = curl_exec($curl);
-		if (!is_string($response)) {
-			self::fail($method . ' ' . $url . ' failed: ' . curl_error($curl));
-		}
-		$status = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-		curl_close($curl);
-		return ['status' => $status, 'headers' => $received, 'body' => $response];
 	}
 
 	/**

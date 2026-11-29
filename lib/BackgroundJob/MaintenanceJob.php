@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\NcTier\BackgroundJob;
 
 use OCA\NcTier\Db\EventLog;
+use OCA\NcTier\Db\PinRepository;
 use OCA\NcTier\Db\RunRepository;
 use OCA\NcTier\Service\AuditService;
 use OCA\NcTier\Service\Maintenance;
@@ -37,6 +38,7 @@ class MaintenanceJob extends TimedJob {
 		private readonly ManifestService $manifest,
 		private readonly RunRepository $runs,
 		private readonly EventLog $events,
+		private readonly PinRepository $pins,
 		private readonly Settings $settings,
 		private readonly LoggerInterface $logger,
 	) {
@@ -63,6 +65,7 @@ class MaintenanceJob extends TimedJob {
 			$this->manifest->write();
 			$this->events->prune($now - self::KEEP_LOG);
 			$this->runs->prune($now - self::KEEP_LOG);
+			$this->pins->deleteOrphans();
 		} catch (\Throwable $e) {
 			$this->logger->error('Maintenance run failed', ['app' => 'nctier', 'exception' => $e]);
 		}

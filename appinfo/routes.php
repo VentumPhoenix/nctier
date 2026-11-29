@@ -17,5 +17,8 @@ return [
 		['name' => 'admin#keyPair', 'url' => '/api/store/key-pair', 'verb' => 'POST'],
 		['name' => 'admin#initStore', 'url' => '/api/store/init', 'verb' => 'POST'],
 		['name' => 'admin#dryRun', 'url' => '/api/dry-run', 'verb' => 'POST'],
+		['name' => 'files#state', 'url' => '/api/files/{fileId}', 'verb' => 'GET', 'requirements' => ['fileId' => '\d+']],
+		['name' => 'files#setPinned', 'url' => '/api/files/{fileId}/pin', 'verb' => 'PUT', 'requirements' => ['fileId' => '\d+']],
+		['name' => 'files#recall', 'url' => '/api/files/{fileId}/recall', 'verb' => 'POST', 'requirements' => ['fileId' => '\d+']],
 	],
 ];

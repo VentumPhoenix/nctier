@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\NcTier\Service;
 
+use OCA\NcTier\Db\PinRepository;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\Files\IMimeTypeLoader;
 use OCP\IDBConnection;
@@ -26,6 +27,7 @@ class CandidateFinder {
 		private readonly IUserManager $userManager,
 		private readonly IGroupManager $groupManager,
 		private readonly Settings $settings,
+		private readonly PinRepository $pins,
 	) {
 	}
 
@@ -89,6 +91,7 @@ class CandidateFinder {
 			->leftJoin('f', 'nctier_files', 'n', $qb->expr()->eq('n.fileid', 'f.fileid'))
 			->leftJoin('f', 'nctier_access', 'a', $qb->expr()->eq('a.fileid', 'f.fileid'))
 			->leftJoin('f', 'filecache_extended', 'e', $qb->expr()->eq('e.fileid', 'f.fileid'))
+			->leftJoin('f', 'nctier_pins', 'pn', $qb->expr()->eq('pn.fileid', 'f.fileid'))
 			->where($qb->expr()->eq('f.storage', $qb->createNamedParameter($storageId, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->like('f.path', $qb->createNamedParameter('files/%')))
 			->andWhere($qb->expr()->gte('f.size', $qb->createNamedParameter($this->settings->minSizeBytes(), IQueryBuilder::PARAM_INT)))
@@ -96,6 +99,8 @@ class CandidateFinder {
 			->andWhere($qb->expr()->lte('f.storage_mtime', $qb->createNamedParameter($cutoff, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('f.encrypted', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->isNull('n.fileid'))
+			// Kept local by a user (design §8.5); pinned folders are checked below.
+			->andWhere($qb->expr()->isNull('pn.fileid'))
 			->andWhere($qb->expr()->orX(
 				$qb->expr()->isNull('a.last_access'),
 				$qb->expr()->lte('a.last_access', $qb->createNamedParameter($cutoff, IQueryBuilder::PARAM_INT)),
@@ -120,11 +125,12 @@ class CandidateFinder {
 		}
 		$qb->andWhere($qb->expr()->orX(...$mimeFilter));
 
+		$pinnedFolders = $this->pins->pinnedFolderPaths($storageId);
 		$result = $qb->executeQuery();
 		$rows = [];
 		while ($row = $result->fetch()) {
 			$path = (string)$row['path'];
-			if ($this->isExcludedPath(substr($path, strlen('files/')))) {
+			if ($this->isExcludedPath(substr($path, strlen('files/'))) || PinRepository::under($path, $pinnedFolders) !== null) {
 				continue;
 			}
 			$rows[] = ['fileid' => (int)$row['fileid'], 'path' => $path, 'size' => (int)$row['size'], 'mtime' => (int)$row['mtime']];
