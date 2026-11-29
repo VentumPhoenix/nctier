@@ -141,6 +141,8 @@ Fix them along with the tests.
 | SFTP verification setting forced to remote hash or read-back | covered | `StoreContractTest::testSftpVerificationModeCanBeForced` | |
 | Foreign instance's marker refused | covered | `AdministrationTest::testStoreMarkerOfAnotherInstanceIsRefused` | |
 | Non-empty directory without marker not adopted | covered | `AdministrationTest::testNonEmptyDirectoryIsNotAdopted` | |
+| A new location can be initialised after a connection test, which leaves at most nctier's own empty directories | covered | `AdministrationTest::testANewSftpLocationCanBeInitialisedAfterAConnectionTest`, `testStoreEndpointsOfTheAdminPage` | |
+| A location with nctier objects but no marker is not taken for a new store | covered | `AdministrationTest::testObjectsWithoutAMarkerAreNotTakenForANewStore` | |
 | New empty store refused while cold files exist | covered | `AdministrationTest::testNewEmptyStoreIsRefusedWhileColdFilesExist` | |
 | NAS moved: configuration points at the existing store again, marker matches, everything resumes | covered | `StoreOwnershipTest::testNasAtANewAddressIsTakenBackByItsMarker` | |
 | Marker removed or changed on the NAS while in use: tiering and GC stop, `store-identity` problem, everything resumes once it matches again | covered | `StoreOwnershipTest::testChangedMarkerStopsTieringAndDeletion` | |

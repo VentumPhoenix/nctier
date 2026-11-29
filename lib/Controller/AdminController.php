@@ -219,7 +219,8 @@ class AdminController extends Controller {
 			$temp = $this->tempManager->getTemporaryFile();
 			$data = random_bytes(256 * 1024);
 			file_put_contents($temp, $data);
-			$store->initializeLayout();
+			// No layout here: the upload makes the directories it needs, and a
+			// location tested before it is initialised must stay acceptable.
 			$key = ObjectPaths::newKey();
 			$started = microtime(true);
 			$result = $store->upload($key, new UploadSource($temp, strlen($data), ['purpose' => 'connection test']));

@@ -194,9 +194,12 @@ once its upload is complete.
 
 `nctier.json` holds the format version, a random `storeId` and the Nextcloud
 `instanceid`. A store is only used if its marker matches the configuration. The
-store's root must be empty, or not yet exist, when it is initialised. nctier
-refuses to adopt a non-empty directory without a marker, so it never writes
-into somebody's existing photo share by mistake. Every placeholder records the
+store's root must be empty, or not yet exist, when it is initialised; nctier's
+own directories count as empty as long as they hold no object, as a
+connection test can leave them. nctier refuses to adopt a non-empty directory
+without a marker, so it never writes into somebody's existing photo share by
+mistake, and it never takes a location with nctier objects but no marker for
+a new store. Every placeholder records the
 `storeId`, so a placeholder can never be served from the wrong store.
 
 Pointing the configuration at a new, empty location while objects of the

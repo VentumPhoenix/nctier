@@ -17,9 +17,11 @@ use OCA\NcTier\Controller\AdminController;
 use OCA\NcTier\Db\RecallQueue;
 use OCA\NcTier\Service\ManifestService;
 use OCA\NcTier\Service\StoreIdentity;
+use OCA\NcTier\Store\ObjectPaths;
 use OCA\NcTier\Store\Sftp\SftpStore;
 use OCA\NcTier\Store\StoreConfig;
 use OCA\NcTier\Store\StoreException;
+use OCA\NcTier\Store\UploadSource;
 use OCP\BackgroundJob\IJob;
 use OCP\Server;
 
@@ -62,6 +64,55 @@ final class AdministrationTest extends IntegrationTestCase {
 			self::fail('A store of another instance must not be taken over');
 		} catch (StoreException $e) {
 			self::assertStringContainsString('another Nextcloud instance', $e->getMessage());
+		} finally {
+			self::removeTree($dir);
+		}
+	}
+
+	/**
+	 * The way the admin page sets a store up: save, test the connection,
+	 * initialise. The test leaves nctier's directories behind (the SFTP
+	 * hash probe too); they do not count as someone else's data.
+	 */
+	public function testANewSftpLocationCanBeInitialisedAfterAConnectionTest(): void {
+		$controller = Server::get(AdminController::class);
+		$fingerprint = (string)$controller->hostKey('sftp-shell', 2222)->getData()['fingerprint'];
+		$controller->saveStore('sftp', ['host' => 'sftp-shell', 'port' => '2222', 'user' => 'nas', 'password' => 'nas-password',
+			'hostKey' => $fingerprint, 'root' => 'fresh-' . bin2hex(random_bytes(4))]);
+		$this->settings->setStoreId(null);
+
+		$test = $controller->testStore()->getData();
+		self::assertTrue($test['ok'], (string)($test['error'] ?? ''));
+		self::assertContains('Not initialised yet', $test['steps']);
+		self::assertNotSame([], $this->stores->store()->listRoot(), 'The test left directories behind');
+
+		$init = $controller->initStore();
+		self::assertSame(200, $init->getStatus(), json_encode($init->getData()));
+		self::assertSame($init->getData()['storeId'], $this->settings->storeId());
+		$test = $controller->testStore()->getData();
+		self::assertTrue($test['ok'], (string)($test['error'] ?? ''));
+		self::assertContains('Store marker matches', $test['steps']);
+	}
+
+	/**
+	 * Objects without a marker belong to a store whose marker was lost: not
+	 * a new location.
+	 */
+	public function testObjectsWithoutAMarkerAreNotTakenForANewStore(): void {
+		$dir = '/srv/nas/lost-marker-' . bin2hex(random_bytes(4));
+		mkdir($dir, 0770, true);
+		$this->stores->saveConfig(new StoreConfig('local', ['path' => $dir]));
+		$store = $this->stores->store();
+		$temp = (string)tempnam(sys_get_temp_dir(), 'nctier-');
+		file_put_contents($temp, self::randomContent(1000));
+		$store->upload(ObjectPaths::newKey(), new UploadSource($temp, 1000));
+		unlink($temp);
+		$this->settings->setStoreId(null);
+		try {
+			Server::get(StoreIdentity::class)->initialize($store);
+			self::fail('Objects without a marker must not be taken for a new store');
+		} catch (StoreException $e) {
+			self::assertStringContainsString('no store marker', $e->getMessage());
 		} finally {
 			self::removeTree($dir);
 		}
@@ -139,12 +190,15 @@ final class AdministrationTest extends IntegrationTestCase {
 		self::assertGreaterThanOrEqual(1, $controller->dryRun()->getData()['candidates']);
 		$this->assertNotPlaceholder($this->file($uid, 'a.jpg'));
 
-		// A new, empty location is initialised from the page.
+		// A new, empty location is tested, then initialised from the page.
 		$fresh = '/srv/nas/fresh-' . bin2hex(random_bytes(4));
 		mkdir($fresh, 0770, true);
 		$this->storeDir = $fresh;
 		$this->stores->saveConfig(new StoreConfig('local', ['path' => $fresh]));
 		$this->settings->setStoreId(null);
+		$test = $controller->testStore()->getData();
+		self::assertTrue($test['ok'], (string)($test['error'] ?? ''));
+		self::assertContains('Not initialised yet', $test['steps']);
 		$storeId = $controller->initStore()->getData()['storeId'] ?? null;
 		self::assertIsString($storeId);
 		self::assertSame($storeId, $this->settings->storeId());

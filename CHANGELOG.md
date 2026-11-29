@@ -62,6 +62,12 @@ kept; this is tested.
 
 ### Fixed
 
+- Testing the connection to a new, empty location on the admin page created
+  nctier's directories there, so initialising the store afterwards was
+  refused: the location was no longer empty. The test now leaves no layout
+  behind, and a location that holds only nctier's own empty directories
+  counts as empty. One with nctier objects but no store marker is still
+  refused.
 - After a key pair was generated on the admin page, a password typed in
   later was not used: the generated key stayed and was tried first, so the
   NAS refused the login until the key was installed there. A password typed

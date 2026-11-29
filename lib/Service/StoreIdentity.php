@@ -23,6 +23,9 @@ use OCP\IConfig;
  * store it initialised, and never adopts somebody else's directory or bucket.
  */
 class StoreIdentity {
+	/** The directories nctier keeps in a store, next to its marker. */
+	private const LAYOUT = [ObjectPaths::OBJECTS, ObjectPaths::TMP, ObjectPaths::TRASH, ObjectPaths::MANIFESTS, ObjectPaths::INSTANCES];
+
 	public function __construct(
 		private readonly Settings $settings,
 		private readonly IConfig $config,
@@ -75,10 +78,16 @@ class StoreIdentity {
 			}
 		}
 
-		$entries = $store->listRoot();
-		if ($entries !== []) {
-			throw new StoreException('The store location is not empty (' . implode(', ', array_slice($entries, 0, 5))
+		// Empty, or only nctier's own directories without an object in them, as
+		// a connection test or the SFTP hash probe leaves them.
+		$foreign = array_values(array_diff($store->listRoot(), self::LAYOUT));
+		if ($foreign !== []) {
+			throw new StoreException('The store location is not empty (' . implode(', ', array_slice($foreign, 0, 5))
 				. '). Choose an empty directory or bucket prefix for nctier.');
+		}
+		foreach ($store->iterateObjects() as $_) {
+			throw new StoreException('The store location holds nctier objects but no store marker (' . ObjectPaths::MARKER . '). '
+				. 'If it is the store of this instance, restore its marker, for example from a snapshot; otherwise choose an empty location.');
 		}
 
 		$storeId = $this->newUuid();
