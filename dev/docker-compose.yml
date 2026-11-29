@@ -73,7 +73,8 @@ services:
       PHP_MEMORY_LIMIT: 1G
     volumes:
       - html:/var/www/html
-      - ..:/var/www/html/custom_apps/nctier
+      # NCTIER_SOURCE: another copy of the app, as for dev/test-upgrade.sh.
+      - ${NCTIER_SOURCE:-..}:/var/www/html/custom_apps/nctier
       - ./php-dev.ini:/usr/local/etc/php/conf.d/zz-nctier-dev.ini:ro
       - nas:/srv/nas
     networks:

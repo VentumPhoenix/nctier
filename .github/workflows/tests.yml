@@ -164,6 +164,22 @@ jobs:
           path: tests/e2e/results/
           if-no-files-found: ignore
 
+  upgrade:
+    name: Upgrade from the latest release (Nextcloud 31)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upgrade test
+        run: dev/test-upgrade.sh
+      - name: Nextcloud log on failure
+        if: failure()
+        run: |
+          cd dev
+          COMPOSE_PROJECT_NAME=nctier-upgrade docker compose exec -T nextcloud tail -n 200 /var/www/html/data/nextcloud.log || true
+
   # Nextcloud's development branch (daily build): shows early what the next
   # release breaks, without failing the build.
   nextcloud-master:

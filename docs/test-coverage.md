@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 223 scenarios below, 220 are covered, none is partial and 3 are
+Of the 224 scenarios below, 222 are covered, none is partial and 2 are
 missing; none of the open ones is P1. The §14 table only refers back to
 rows elsewhere and is not counted.
 
@@ -376,6 +376,7 @@ Fix them along with the tests.
 | A non-admin user gets 403 from every endpoint, nothing changes, and without a login nothing is answered | covered | `WebDavTest::testAdminApiIsForAdministratorsOnly` | |
 | Store credentials are stored encrypted, not in plain text | covered | `AdministrationTest::testStoreCredentialsAreEncryptedInTheDatabase` | |
 | Admin page in a browser: simple and advanced view, file types by category, saving, the connection test, the dry run | covered | `tests/e2e/ui.spec.mjs` (`dev/test-e2e.sh`), on Nextcloud 31 and 35 | |
+| The admin page shows every switch as it is in effect, a default included | covered | `AdministrationTest::testTheAdminPageShowsEverySwitchAsItIsInEffect`, `tests/e2e/ui.spec.mjs` | |
 | Admin page in a browser: the NAS connection form, host key detection, key pair, store initialisation | missing | the endpoints behind them are tested; the form is in "Manual checks" | P3 |
 
 ## §13 Nextcloud features
@@ -409,7 +410,7 @@ Each row of the design's failure table, and where it is covered above.
 | Writer bypassing locks during commit | covered | §7 Eviction, Cross-cutting |
 | Crash anywhere | covered | fault points in `FailureModesTest`, `ModelBasedTest` |
 | Database restored or lost | covered | §10 Disaster recovery |
-| App disabled | missing | §10 Removing the app |
+| App disabled | covered | §10 Removing the app |
 | NAS object deleted externally | covered | §9 Audit |
 | Wrong or foreign store configured | covered | §5 |
 | Instance cloned | covered | §9, including the way out (`--confirm-instance`) and read-only clones |
@@ -432,7 +433,7 @@ Each row of the design's failure table, and where it is covered above.
 | Nextcloud's development branch, as an early warning | covered | CI job `nextcloud-master` (`dev/docker-compose.master.yml`), allowed to fail | |
 | Without Redis (APCu only): database locking; the web server's breaker closes with the admin page's connection test | covered | the whole integration suite in CI (`dev/docker-compose.no-redis.yml`) | |
 | Integration tests on PHP other than 8.3 | covered | the whole suite on Nextcloud 35, whose image runs PHP 8.5; unit tests run on 8.1–8.5 | |
-| Upgrade from one nctier version to the next (migrations, settings kept) | missing | needs a second release first | P2 |
+| Upgrade from one nctier version to the next: migrations run, settings are kept, cold files stay cold and read back byte for byte, the Files app sees them cold, sweep and audit are clean | covered | `dev/test-upgrade.sh` from the published 0.1.0-beta.1 (CI job `upgrade`) | |
 
 ## Manual checks before real use
 

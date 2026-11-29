@@ -905,11 +905,20 @@ Each run uses a random seed and prints it on failure;
 `NCTIER_MODEL_SEED=<seed>` replays the sequence, `NCTIER_MODEL_STEPS` sets
 its length.
 
+An upgrade test (`dev/test-upgrade.sh`) installs the latest published
+release in a Nextcloud of its own, makes files cold with it, switches to the
+current code and runs `occ upgrade`: settings must be kept, cold files must
+stay cold and read back byte for byte, and the new version must work on the
+old data.
+
 CI runs unit tests and linting on every push, and the integration and
-end-to-end suites on every push to `main` and nightly: with MariaDB, with
-PostgreSQL, with SQLite, and with MariaDB but without Redis (database
-locking, no distributed cache). [test-coverage.md](test-coverage.md) maps
-every behaviour of this document to the test that covers it.
+end-to-end suites on every push to `main` and nightly: on Nextcloud 31 with
+MariaDB, with PostgreSQL, with SQLite, and with MariaDB but without Redis
+(database locking, no distributed cache), on Nextcloud 32 to 35 with
+MariaDB, and, allowed to fail, on Nextcloud's development branch; the
+browser tests on 31 and 35; and the upgrade test.
+[test-coverage.md](test-coverage.md) maps every behaviour of this document to
+the test that covers it.
 
 ---
 
