@@ -50,6 +50,22 @@ class TieringWrapper extends Wrapper {
 	}
 
 	/**
+	 * The tiering wrapper below a storage of the Files app (a home folder, a
+	 * share, a group folder), and the path in it: no database query.
+	 *
+	 * @return array{0: TieringWrapper, 1: string}|null
+	 */
+	public static function below(IStorage $storage, string $path): ?array {
+		while ($storage instanceof Wrapper && !$storage instanceof self) {
+			if ($storage instanceof Jail) {
+				$path = $storage->getUnjailedPath($path);
+			}
+			$storage = $storage->getWrapperStorage();
+		}
+		return $storage instanceof self ? [$storage, $path] : null;
+	}
+
+	/**
 	 * The file's path on the server's file system.
 	 */
 	public function physicalPath(string $path): string {
@@ -187,7 +203,7 @@ class TieringWrapper extends Wrapper {
 		if ($placeholder === null) {
 			return parent::copy($source, $target);
 		}
-		return $this->tiering->copyOnWrite($this->physicalPath($source), $this->physicalPath($target), $placeholder);
+		return $this->tiering->copyOnWrite($this->physicalPath($source), $this->physicalPath($target), $placeholder, $this, $target);
 	}
 
 	public function copyFromStorage(IStorage $sourceStorage, string $sourceInternalPath, string $targetInternalPath, bool $preserveMtime = false): bool {
@@ -256,7 +272,7 @@ class TieringWrapper extends Wrapper {
 		}
 		$targetPhysical = $this->physicalPath($targetPath);
 		if ($placeholder !== null) {
-			return $this->tiering->copyOnWrite($sourcePhysical, $targetPhysical, $placeholder);
+			return $this->tiering->copyOnWrite($sourcePhysical, $targetPhysical, $placeholder, $this, $targetPath);
 		}
 		return $this->tiering->rawCopy($sourcePhysical, $targetPhysical);
 	}

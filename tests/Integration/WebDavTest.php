@@ -225,6 +225,7 @@ final class WebDavTest extends IntegrationTestCase {
 
 		self::assertTrue($new === $this->dav('GET', $uid, 'big.jpg')['body']);
 		$this->assertNotPlaceholder($this->file($uid, 'big.jpg'));
+		self::assertSame('hot', $this->listedStates($uid, '')['big.jpg'][0], 'The file list shows it hot at once');
 		$this->loginAsUser($uid);
 		self::assertTrue($this->hasVersionWith($uid, 'big.jpg', $old), 'The old content must stay as a version');
 	}
@@ -249,6 +250,7 @@ final class WebDavTest extends IntegrationTestCase {
 
 		self::assertSame('saved by the recipient', $this->dav('GET', $owner, 'shared.jpg')['body']);
 		$this->assertNotPlaceholder($this->file($owner, 'shared.jpg'));
+		self::assertSame('hot', $this->listedStates($owner, '')['shared.jpg'][0], 'The file list of the owner shows it hot at once');
 		$this->loginAsUser($owner);
 		self::assertTrue($this->hasVersionWith($owner, 'shared.jpg', $old), 'The owner keeps the old content as a version');
 	}

@@ -10,10 +10,14 @@ declare(strict_types=1);
 namespace OCA\NcTier\Service;
 
 use OCA\NcTier\Db\FileIndex;
+use OCA\NcTier\Db\FileRow;
 use OCA\NcTier\Db\FileState;
+use OCA\NcTier\Db\ObjectRepository;
 use OCA\NcTier\Db\PinRepository;
 use OCA\NcTier\Db\RecallQueue;
 use OCA\NcTier\Placeholder\InvalidPlaceholderException;
+use OCA\NcTier\Placeholder\PlaceholderFormat;
+use OCA\NcTier\Storage\TieringWrapper;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\File;
 use OCP\Files\Folder;
@@ -38,6 +42,8 @@ class FileStateService {
 		private readonly RecallQueue $queue,
 		private readonly FileResolver $resolver,
 		private readonly PlaceholderProvider $placeholders,
+		private readonly ObjectRepository $objects,
+		private readonly TieringContext $tiering,
 		private readonly Settings $settings,
 		private readonly ITimeFactory $time,
 	) {
@@ -99,6 +105,132 @@ class FileStateService {
 				$this->queue->request($coldFileId, $now);
 			}
 		}
+	}
+
+	/**
+	 * After a copy. A copy of a cold file is cold, and the file list shows it
+	 * so at once; what lands in a folder kept local comes back.
+	 */
+	public function copied(Node $target): void {
+		$this->indexNewCopies();
+		if ($target instanceof File && $target->getSize() >= PlaceholderFormat::MIN_FILE_SIZE
+			&& $this->index->get((int)$target->getId()) === null) {
+			// Copied byte for byte by other wrappers, as into group folders.
+			$this->syncIndex($target, null);
+		}
+		$this->arrived($target);
+	}
+
+	/**
+	 * After a move, a copy or a restore from the trash bin: a cold file that
+	 * now is in a folder kept local comes back.
+	 */
+	public function arrived(Node $node): void {
+		$this->indexNewCopies();
+		if ($this->pins->count() === 0) {
+			return;
+		}
+		$fileId = (int)$node->getId();
+		$location = $this->pins->location($fileId);
+		if ($location === null || !$this->pins->keepsLocal($location['storage'], $fileId, $location['path'])) {
+			return;
+		}
+		$now = $this->time->getTime();
+		if ($node instanceof File) {
+			if ($this->stateOf($fileId) === self::COLD) {
+				$this->queue->request($fileId, $now);
+			}
+			return;
+		}
+		foreach ($this->pins->coldFilesBelow($location['storage'], $location['path'], self::RECALL_BATCH) as $coldFileId) {
+			$this->queue->request($coldFileId, $now);
+		}
+	}
+
+	/**
+	 * After a write, or a touch, which follows restoring a version: an
+	 * overwritten cold file is hot, a restored cold version is cold.
+	 */
+	public function contentChanged(Node $node): void {
+		$this->indexNewCopies();
+		if (!$node instanceof File) {
+			return;
+		}
+		$row = $this->index->get((int)$node->getId());
+		// Without a row, the file can only be cold if a placeholder was put
+		// there whole: restoring a version moves the old file into place.
+		if ($row !== null || $node->getSize() >= PlaceholderFormat::MIN_FILE_SIZE) {
+			$this->syncIndex($node, $row);
+		}
+	}
+
+	/**
+	 * Index the copies of cold files made in this process (TieringContext),
+	 * now that Nextcloud has given them file ids.
+	 */
+	public function indexNewCopies(): void {
+		$copies = $this->tiering->takeNewCopies();
+		if ($copies === []) {
+			return;
+		}
+		$now = $this->time->getTime();
+		foreach ($copies as $copy) {
+			$fileId = $this->index->fileIdAt($copy['storage'], $copy['path']);
+			if ($fileId !== null) {
+				$this->index->put($fileId, $copy['objectId'], FileState::COLD, $copy['storage'], $copy['size'], $copy['mtime'], 0, null, $now);
+			}
+		}
+	}
+
+	/**
+	 * Daily: files kept local that are cold all the same come back, however
+	 * they got there (moved into a folder kept local by another app,
+	 * restored, a recall that failed).
+	 *
+	 * @return int the number of files queued
+	 */
+	public function bringBackKeptLocal(): int {
+		if ($this->pins->count() === 0) {
+			return 0;
+		}
+		$now = $this->time->getTime();
+		$fileIds = $this->pins->coldKeptLocal(self::RECALL_BATCH);
+		foreach ($fileIds as $fileId) {
+			$this->queue->request($fileId, $now);
+		}
+		return count($fileIds);
+	}
+
+	/**
+	 * Make the index say what the file on disk is: cold with its object, or
+	 * hot (no row). Only what is certain is written; a damaged or unreadable
+	 * file is left to the sweep. Reads the file's first bytes through its own
+	 * storage, without a database query.
+	 */
+	private function syncIndex(File $node, ?FileRow $row): void {
+		$located = TieringWrapper::below($node->getStorage(), $node->getInternalPath());
+		if ($located === null) {
+			return;
+		}
+		[$wrapper, $path] = $located;
+		try {
+			$placeholder = $wrapper->probe($path);
+		} catch (\Throwable) {
+			return;
+		}
+		if ($placeholder === null) {
+			if ($row !== null) {
+				// Overwritten: hot now. The old content is a version, or gone.
+				$this->index->deleteIf($row->fileId, $row->objectId, $row->state);
+			}
+			return;
+		}
+		$object = $this->objects->findByKey($placeholder->storeId, $placeholder->objectKey);
+		if ($object === null || ($row !== null && $row->objectId === $object->id && $row->state === FileState::COLD)) {
+			return;
+		}
+		$this->index->put((int)$node->getId(), $object->id, FileState::COLD, $wrapper->getCache()->getNumericStorageId(),
+			$placeholder->size, $placeholder->mtime, 0, null, $this->time->getTime());
 	}
 
 	/**

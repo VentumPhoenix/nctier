@@ -492,12 +492,24 @@ come from WebDAV properties, `nc:nctier-state` (`hot`, `cached`, `cold`,
 `folder`) and `nc:nctier-pinned`; a folder listing costs one database query
 for all its children.
 
+The listing reads the state from nctier's index, so the index follows what
+users do at once, not only with the next sweep. A copy of a cold file is a
+placeholder for the same object and is indexed as cold when Nextcloud has
+given it a file id; an overwritten cold file loses its row and is hot;
+restoring a cold version, which moves the old placeholder into place, makes
+the file cold again. A write costs one index lookup; only files of at least
+64 KiB are read, and only their first bytes, through their own storage.
+
 A user can **keep a file or a folder local**. A folder kept local covers
 everything below it. Kept-local files are never uploaded and never evicted,
 and keeping a cold file local brings it back, also over the cache budget.
-Pins are stored by file id (`nctier_pins`), so they survive renames and
-moves; pins of deleted files are removed daily. Only users who may change a
-file can keep it local, and the administrator can switch the feature off.
+So does moving, copying or restoring a cold file from the trash bin into a
+folder kept local, and daily housekeeping brings back whatever is kept local
+but cold all the same (a recall that failed, a change behind Nextcloud's
+back). Pins are stored by file id (`nctier_pins`), so they survive renames
+and moves; pins of deleted files are removed daily. Only users who may
+change a file can keep it local, and the administrator can switch the
+feature off.
 
 ---
 

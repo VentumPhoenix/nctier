@@ -21,8 +21,39 @@ trait HttpClient {
 	 * @return array{status: int, headers: array<string, string>, body: string}
 	 */
 	private function dav(string $method, string $uid, string $path, ?string $body = null, array $headers = []): array {
+		return $this->request($method, $this->davUrl($uid, $path), $uid, $body, $headers);
+	}
+
+	private function davUrl(string $uid, string $path): string {
 		$encoded = implode('/', array_map('rawurlencode', explode('/', $path)));
-		return $this->request($method, self::$base . '/remote.php/dav/files/' . rawurlencode($uid) . '/' . $encoded, $uid, $body, $headers);
+		return self::$base . '/remote.php/dav/files/' . rawurlencode($uid) . '/' . $encoded;
+	}
+
+	/**
+	 * What the Files app shows for the entries of a folder (the folder itself
+	 * under its own name): nctier-state and nctier-pinned, from one PROPFIND.
+	 *
+	 * @return array<string, array{0: string, 1: string}>
+	 */
+	private function listedStates(string $uid, string $folder): array {
+		$body = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns"><d:prop><nc:nctier-state/><nc:nctier-pinned/></d:prop></d:propfind>';
+		$response = $this->dav('PROPFIND', $uid, $folder, $body, ['Depth' => '1', 'Content-Type' => 'application/xml']);
+		self::assertSame(207, $response['status'], $response['body']);
+
+		$document = new \DOMDocument();
+		self::assertTrue($document->loadXML($response['body']));
+		$xpath = new \DOMXPath($document);
+		$xpath->registerNamespace('d', 'DAV:');
+		$xpath->registerNamespace('nc', 'http://nextcloud.org/ns');
+		$seen = [];
+		foreach ($xpath->query('//d:response') as $entry) {
+			$name = basename(rawurldecode((string)$xpath->evaluate('string(d:href)', $entry)));
+			$seen[$name] = [
+				(string)$xpath->evaluate('string(.//nc:nctier-state)', $entry),
+				(string)$xpath->evaluate('string(.//nc:nctier-pinned)', $entry),
+			];
+		}
+		return $seen;
 	}
 
 	/**

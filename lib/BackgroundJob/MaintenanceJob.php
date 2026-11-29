@@ -13,6 +13,7 @@ use OCA\NcTier\Db\EventLog;
 use OCA\NcTier\Db\PinRepository;
 use OCA\NcTier\Db\RunRepository;
 use OCA\NcTier\Service\AuditService;
+use OCA\NcTier\Service\FileStateService;
 use OCA\NcTier\Service\Maintenance;
 use OCA\NcTier\Service\ManifestService;
 use OCA\NcTier\Service\Settings;
@@ -39,6 +40,7 @@ class MaintenanceJob extends TimedJob {
 		private readonly RunRepository $runs,
 		private readonly EventLog $events,
 		private readonly PinRepository $pins,
+		private readonly FileStateService $fileStates,
 		private readonly Settings $settings,
 		private readonly LoggerInterface $logger,
 	) {
@@ -65,9 +67,15 @@ class MaintenanceJob extends TimedJob {
 			$this->manifest->write();
 			$this->events->prune($now - self::KEEP_LOG);
 			$this->runs->prune($now - self::KEEP_LOG);
-			$this->pins->deleteOrphans();
 		} catch (\Throwable $e) {
 			$this->logger->error('Maintenance run failed', ['app' => 'nctier', 'exception' => $e]);
+		}
+		// Needs only the database, so it runs while the NAS is offline too.
+		try {
+			$this->pins->deleteOrphans();
+			$this->fileStates->bringBackKeptLocal();
+		} catch (\Throwable $e) {
+			$this->logger->error('Housekeeping of files kept local failed', ['app' => 'nctier', 'exception' => $e]);
 		}
 	}
 }

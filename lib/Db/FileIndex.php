@@ -200,6 +200,21 @@ class FileIndex {
 		return $states;
 	}
 
+	/**
+	 * The file id of a path in the file cache, for a copy that has just
+	 * been made.
+	 */
+	public function fileIdAt(int $storageId, string $path): ?int {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('fileid')->from('filecache')
+			->where($qb->expr()->eq('storage', $qb->createNamedParameter($storageId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('path_hash', $qb->createNamedParameter(md5($path))));
+		$result = $qb->executeQuery();
+		$fileId = $result->fetchOne();
+		$result->closeCursor();
+		return $fileId === false ? null : (int)$fileId;
+	}
+
 	public function statistics(): array {
 		// Only files that still exist: rows of deleted files stay until the
 		// next sweep removes them, and must not count towards the cache budget.

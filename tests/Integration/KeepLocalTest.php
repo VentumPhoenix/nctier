@@ -9,12 +9,15 @@ declare(strict_types=1);
 
 namespace OCA\NcTier\Tests\Integration;
 
+use OCA\Files_Trashbin\Trash\ITrashManager;
+use OCA\Files_Versions\Versions\IVersionManager;
 use OCA\NcTier\BackgroundJob\MaintenanceJob;
 use OCA\NcTier\BackgroundJob\RecallJob;
 use OCA\NcTier\Db\PinRepository;
 use OCA\NcTier\Db\RecallQueue;
 use OCA\NcTier\Service\FileStateService;
 use OCP\Constants;
+use OCP\IUserManager;
 use OCP\Server;
 use OCP\Share\IManager as IShareManager;
 use OCP\Share\IShare;
@@ -162,29 +165,155 @@ final class KeepLocalTest extends IntegrationTestCase {
 		$this->userFolder($uid)->newFolder('Album/Sub');
 		Server::get(FileStateService::class)->setPinned($this->file($uid, 'Album/pinned.jpg'), $uid, true);
 
-		$body = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns"><d:prop><nc:nctier-state/><nc:nctier-pinned/></d:prop></d:propfind>';
-		$response = $this->dav('PROPFIND', $uid, 'Album', $body, ['Depth' => '1', 'Content-Type' => 'application/xml']);
-		self::assertSame(207, $response['status'], $response['body']);
-
-		$document = new \DOMDocument();
-		self::assertTrue($document->loadXML($response['body']));
-		$xpath = new \DOMXPath($document);
-		$xpath->registerNamespace('d', 'DAV:');
-		$xpath->registerNamespace('nc', 'http://nextcloud.org/ns');
-		$seen = [];
-		foreach ($xpath->query('//d:response') as $entry) {
-			$name = basename(rawurldecode((string)$xpath->evaluate('string(d:href)', $entry)));
-			$seen[$name] = [
-				(string)$xpath->evaluate('string(.//nc:nctier-state)', $entry),
-				(string)$xpath->evaluate('string(.//nc:nctier-pinned)', $entry),
-			];
-		}
+		$seen = $this->listedStates($uid, 'Album');
 		self::assertSame(['folder', 'false'], $seen['Album']);
 		self::assertSame(['cold', 'false'], $seen['cold.jpg']);
 		self::assertSame(['cached', 'false'], $seen['cached.jpg']);
 		self::assertSame(['hot', 'false'], $seen['hot.jpg']);
 		self::assertSame(['hot', 'true'], $seen['pinned.jpg']);
 		self::assertSame(['folder', 'false'], $seen['Sub'], 'Folders are always hot');
+	}
+
+	/**
+	 * A copy of a cold file is cold too (the same object on the NAS), and the
+	 * file list says so at once, not after the next sweep.
+	 */
+	public function testCopiesOfColdFilesAreColdInTheFileListAtOnce(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'a.jpg', $a = self::randomContent(300_000));
+		$this->coldFile($uid, 'Album/b.jpg', $b = self::randomContent(300_000));
+
+		self::assertSame(201, $this->dav('COPY', $uid, 'a.jpg', null, ['Destination' => $this->davUrl($uid, 'copy.jpg')])['status']);
+		self::assertSame(201, $this->dav('COPY', $uid, 'Album', null, ['Destination' => $this->davUrl($uid, 'Album2')])['status']);
+
+		self::assertSame('cold', $this->listedStates($uid, '')['copy.jpg'][0]);
+		self::assertSame('cold', $this->listedStates($uid, 'Album2')['b.jpg'][0]);
+		$this->assertPlaceholder($this->file($uid, 'copy.jpg'));
+		$this->assertPlaceholder($this->file($uid, 'Album2/b.jpg'));
+		self::assertTrue($a === $this->dav('GET', $uid, 'copy.jpg')['body']);
+		self::assertTrue($b === $this->dav('GET', $uid, 'Album2/b.jpg')['body']);
+	}
+
+	/**
+	 * Overwriting a cold file makes it hot, and the file list says so at once;
+	 * restoring its old, cold version makes it cold again.
+	 */
+	public function testAnOverwrittenColdFileIsHotInTheFileListAtOnce(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'a.jpg', $old = self::randomContent(300_000));
+		self::assertSame('cold', $this->listedStates($uid, '')['a.jpg'][0]);
+
+		self::assertSame(204, $this->dav('PUT', $uid, 'a.jpg', self::randomContent(200_000))['status']);
+		self::assertSame('hot', $this->listedStates($uid, '')['a.jpg'][0]);
+
+		$this->loginAsUser($uid);
+		$user = Server::get(IUserManager::class)->get($uid);
+		$versions = Server::get(IVersionManager::class);
+		$file = $this->file($uid, 'a.jpg');
+		$coldVersion = null;
+		foreach ($versions->getVersionsForFile($user, $file) as $version) {
+			if ((int)$version->getRevisionId() === $file->getMTime()) {
+				continue;
+			}
+			$handle = $versions->read($version);
+			if (is_resource($handle) && stream_get_contents($handle) === $old) {
+				$coldVersion = $version;
+			}
+		}
+		self::assertNotNull($coldVersion);
+		$versions->rollback($coldVersion);
+		$this->logout();
+
+		$this->assertPlaceholder($this->file($uid, 'a.jpg'));
+		self::assertSame('cold', $this->listedStates($uid, '')['a.jpg'][0], 'The restored version is cold');
+		self::assertTrue($old === $this->dav('GET', $uid, 'a.jpg')['body']);
+	}
+
+	/**
+	 * Pins are kept by file id: renaming a folder kept local, or moving a file
+	 * kept local, keeps them local.
+	 */
+	public function testKeptLocalFollowsRenamesAndMoves(): void {
+		$uid = $this->createUser();
+		$this->age($this->writeFile($uid, 'Keep/a.jpg', self::randomContent(150_000)));
+		$solo = $this->writeFile($uid, 'solo.jpg', self::randomContent(150_000));
+		$this->age($solo);
+		$this->userFolder($uid)->newFolder('Sub');
+		$states = Server::get(FileStateService::class);
+		$states->setPinned($this->userFolder($uid)->get('Keep'), $uid, true);
+		$states->setPinned($solo, $uid, true);
+
+		self::assertSame(201, $this->dav('MOVE', $uid, 'Keep', null, ['Destination' => $this->davUrl($uid, 'Kept')])['status']);
+		self::assertSame(201, $this->dav('MOVE', $uid, 'solo.jpg', null, ['Destination' => $this->davUrl($uid, 'Sub/solo.jpg')])['status']);
+		$this->tier();
+
+		$this->assertNotPlaceholder($this->file($uid, 'Kept/a.jpg'));
+		$this->assertNotPlaceholder($this->file($uid, 'Sub/solo.jpg'));
+		self::assertSame('Kept', $states->describe($this->file($uid, 'Kept/a.jpg'))['pinnedVia']);
+		self::assertTrue($states->describe($this->file($uid, 'Sub/solo.jpg'))['pinned']);
+	}
+
+	/**
+	 * A cold file moved, copied or restored from the trash bin into a folder
+	 * kept local comes back; the original of a copy stays cold.
+	 */
+	public function testColdFilesThatArriveInAFolderKeptLocalComeBack(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'a.jpg');
+		$this->coldFile($uid, 'b.jpg');
+		$this->coldFile($uid, 'Album/c.jpg');
+		$this->coldFile($uid, 'Later/d.jpg');
+		$this->userFolder($uid)->newFolder('Keep');
+		$this->loginAsUser($uid);
+		$this->file($uid, 'Later/d.jpg')->delete();
+		$this->logout();
+		$states = Server::get(FileStateService::class);
+		$states->setPinned($this->userFolder($uid)->get('Keep'), $uid, true);
+		$states->setPinned($this->userFolder($uid)->get('Later'), $uid, true);
+		$queue = Server::get(RecallQueue::class);
+
+		self::assertSame(201, $this->dav('MOVE', $uid, 'a.jpg', null, ['Destination' => $this->davUrl($uid, 'Keep/a.jpg')])['status']);
+		self::assertSame(201, $this->dav('COPY', $uid, 'b.jpg', null, ['Destination' => $this->davUrl($uid, 'Keep/b.jpg')])['status']);
+		self::assertSame(201, $this->dav('MOVE', $uid, 'Album', null, ['Destination' => $this->davUrl($uid, 'Keep/Album')])['status']);
+		$this->loginAsUser($uid);
+		$user = Server::get(IUserManager::class)->get($uid);
+		$trash = Server::get(ITrashManager::class);
+		$items = array_values(array_filter($trash->listTrashRoot($user), static fn ($item): bool => $item->getName() === 'd.jpg'));
+		self::assertCount(1, $items);
+		$trash->restoreItem($items[0]);
+		$this->logout();
+
+		foreach (['Keep/a.jpg', 'Keep/b.jpg', 'Keep/Album/c.jpg', 'Later/d.jpg'] as $path) {
+			self::assertTrue($queue->isQueued($this->file($uid, $path)->getId()), $path . ' is brought back');
+		}
+		self::assertFalse($queue->isQueued($this->file($uid, 'b.jpg')->getId()), 'The original of the copy stays cold');
+
+		$this->runJob(RecallJob::class);
+		foreach (['Keep/a.jpg', 'Keep/b.jpg', 'Keep/Album/c.jpg', 'Later/d.jpg'] as $path) {
+			$this->assertNotPlaceholder($this->file($uid, $path), $path);
+		}
+		$this->assertPlaceholder($this->file($uid, 'b.jpg'));
+	}
+
+	/**
+	 * Daily housekeeping brings back what is kept local but cold all the same,
+	 * however it got there.
+	 */
+	public function testKeptLocalFilesThatAreStillColdComeBackDaily(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'a.jpg');
+		$this->coldFile($uid, 'Folder/b.jpg');
+		$pins = Server::get(PinRepository::class);
+		// Pinned behind the app's back: nothing is queued.
+		$pins->pin($this->file($uid, 'a.jpg')->getId(), $uid, time());
+		$pins->pin($this->userFolder($uid)->get('Folder')->getId(), $uid, time());
+		$queue = Server::get(RecallQueue::class);
+		self::assertFalse($queue->isQueued($this->file($uid, 'a.jpg')->getId()));
+
+		$this->runJob(MaintenanceJob::class);
+
+		self::assertTrue($queue->isQueued($this->file($uid, 'a.jpg')->getId()));
+		self::assertTrue($queue->isQueued($this->file($uid, 'Folder/b.jpg')->getId()));
 	}
 
 	public function testTheFilesAppLoadsTheColdStorageScript(): void {

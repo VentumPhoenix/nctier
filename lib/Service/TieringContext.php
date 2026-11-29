@@ -19,6 +19,7 @@ use OCA\NcTier\Store\StoreUnavailableException;
 use OCA\NcTier\Stream\ContentMismatchException;
 use OCA\NcTier\Stream\ObjectReadStream;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\Files\IHomeStorage;
 use OCP\ICache;
 use OCP\ICacheFactory;
 use OCP\IConfig;
@@ -31,7 +32,13 @@ use Psr\Log\LoggerInterface;
  * wrapper itself is created once per mount and must stay cheap.
  */
 class TieringContext {
+	/** Placeholder copies remembered for the index, at most. */
+	private const MAX_NEW_COPIES = 10_000;
+
 	private ICache $cache;
+
+	/** @var list<array{storage: int, path: string, objectId: int, size: int, mtime: int}> */
+	private array $newCopies = [];
 
 	public function __construct(
 		private readonly PlaceholderProvider $placeholders,
@@ -148,9 +155,10 @@ class TieringContext {
 
 	/**
 	 * Copy a placeholder as a placeholder (no transfer, no disk space): the
-	 * copy references the same immutable remote object.
+	 * copy references the same immutable remote object. With the storage and
+	 * the path of the copy in it, the copy is remembered for the index.
 	 */
-	public function copyOnWrite(string $sourcePhysical, string $targetPhysical, Placeholder $placeholder): bool {
+	public function copyOnWrite(string $sourcePhysical, string $targetPhysical, Placeholder $placeholder, ?TieringWrapper $storage = null, string $targetPath = ''): bool {
 		$now = $this->time->getTime();
 		try {
 			$object = $this->objects->touchReference($placeholder, $now);
@@ -170,12 +178,52 @@ class TieringContext {
 			@unlink($temp);
 			return false;
 		}
+		if ($storage !== null) {
+			$this->rememberCopy($storage, $targetPath, $object->id, $placeholder);
+		}
 		try {
 			$this->container->get(EventLog::class)->add('copy-on-write', null, $object->id, ['target' => basename($targetPhysical)], $now);
 		} catch (\Throwable) {
 			// The copy itself succeeded; the log entry is not essential.
 		}
 		return true;
+	}
+
+	/**
+	 * The placeholder copies made since the last call. A copy of a cold file
+	 * is cold, but it has no file id until Nextcloud has added it to its file
+	 * cache, after the copy: FileStateService indexes it then (design §8.5).
+	 *
+	 * @return list<array{storage: int, path: string, objectId: int, size: int, mtime: int}>
+	 */
+	public function takeNewCopies(): array {
+		$copies = $this->newCopies;
+		$this->newCopies = [];
+		return $copies;
+	}
+
+	/**
+	 * Copies into versions and the trash bin do not show in the Files app;
+	 * they are left out.
+	 */
+	private function rememberCopy(TieringWrapper $storage, string $path, int $objectId, Placeholder $placeholder): void {
+		if (count($this->newCopies) >= self::MAX_NEW_COPIES) {
+			return;
+		}
+		try {
+			if ($storage->instanceOfStorage(IHomeStorage::class) && !str_starts_with($path, 'files/')) {
+				return;
+			}
+			$this->newCopies[] = [
+				'storage' => $storage->getCache()->getNumericStorageId(),
+				'path' => $path,
+				'objectId' => $objectId,
+				'size' => $placeholder->size,
+				'mtime' => $placeholder->mtime,
+			];
+		} catch (\Throwable $e) {
+			$this->logger->debug('Could not remember a copy for the index', ['app' => 'nctier', 'exception' => $e]);
+		}
 	}
 
 	/**

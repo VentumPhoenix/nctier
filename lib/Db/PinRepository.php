@@ -166,6 +166,56 @@ class PinRepository {
 	 *
 	 * @return list<int>
 	 */
+	/**
+	 * Files kept local that are cold all the same: pinned cold files, and cold
+	 * files below folders kept local. They got there after the pin (moved,
+	 * copied or restored into such a folder), or their recall failed.
+	 *
+	 * @return list<int>
+	 */
+	public function coldKeptLocal(int $limit): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('n.fileid')->from(self::TABLE, 'p')
+			->innerJoin('p', 'nctier_files', 'n', $qb->expr()->eq('n.fileid', 'p.fileid'))
+			->where($qb->expr()->eq('n.state', $qb->createNamedParameter(FileState::COLD, IQueryBuilder::PARAM_INT)))
+			->setMaxResults($limit);
+		$result = $qb->executeQuery();
+		$ids = [];
+		while (($id = $result->fetchOne()) !== false) {
+			$ids[(int)$id] = true;
+		}
+		$result->closeCursor();
+		foreach ($this->pinnedFolders() as $folder) {
+			if (count($ids) >= $limit) {
+				break;
+			}
+			foreach ($this->coldFilesBelow($folder['storage'], $folder['path'], $limit - count($ids)) as $id) {
+				$ids[$id] = true;
+			}
+		}
+		return array_keys($ids);
+	}
+
+	/**
+	 * @return list<array{storage: int, path: string}>
+	 */
+	private function pinnedFolders(): array {
+		if (!$this->mimeTypes->exists(self::FOLDER)) {
+			return [];
+		}
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('f.storage', 'f.path')->from(self::TABLE, 'p')
+			->innerJoin('p', 'filecache', 'f', $qb->expr()->eq('f.fileid', 'p.fileid'))
+			->where($qb->expr()->eq('f.mimetype', $qb->createNamedParameter($this->mimeTypes->getId(self::FOLDER), IQueryBuilder::PARAM_INT)));
+		$result = $qb->executeQuery();
+		$folders = [];
+		while ($row = $result->fetch()) {
+			$folders[] = ['storage' => (int)$row['storage'], 'path' => (string)$row['path']];
+		}
+		$result->closeCursor();
+		return $folders;
+	}
+
 	public function coldFilesBelow(int $storageId, string $folderPath, int $limit): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('n.fileid')->from('nctier_files', 'n')
