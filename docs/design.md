@@ -305,7 +305,7 @@ because the placeholder already has the right size and mtime.
 | Path | What happens | Why it is safe |
 |---|---|---|
 | `Local::copyFromStorage` / `moveFromStorage` for Local-backed sources: raw `copy()` / `rename()` of the physical file | the header travels with the bytes | every Local-backed target is wrapped, so copies are caught in §6.2 before Local's raw path. Moves keep the placeholder intact |
-| `Local::rename` falling back to copy+unlink across file systems | dense (non-sparse) copy of the placeholder | still a valid placeholder; the sweep re-sparsifies it |
+| `Local::rename` falling back to copy+unlink across file systems | dense (non-sparse) copy of the placeholder | still a valid placeholder, served and referenced like any other; it uses its full size on disk until it is recalled or deleted (re-sparsifying is on the roadmap, §16) |
 | `Common::copy` recursing inside Local for directory copies | would make dense copies | wrapper implements directory copy itself (§6.2) |
 | versions: `View::copy` before overwrite, `moveFromStorage` on rollback | copy → copy-on-write placeholder in `files_versions`; rollback → rename | old content stays referenced by the version, restore works without transfer |
 | trash bin: `moveFromStorage` into `files_trashbin` | rename | the placeholder lives on in the trash; restore is a rename back |
