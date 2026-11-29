@@ -269,6 +269,7 @@ Fix them along with the tests.
 | Keeping a folder local brings back the cold files in it | covered | `KeepLocalTest::testKeepingAFolderLocalBringsBackTheColdFilesInIt` | |
 | Kept local survives renaming the folder and moving the file | covered | `KeepLocalTest::testKeptLocalFollowsRenamesAndMoves` | |
 | A cold file moved, copied or restored from the trash bin into a folder kept local comes back; the original of a copy stays cold | covered | `KeepLocalTest::testColdFilesThatArriveInAFolderKeptLocalComeBack` | |
+| A cold version restored in a folder kept local comes back | covered | `KeepLocalTest::testARestoredColdVersionInAFolderKeptLocalComesBack` | |
 | Files kept local but cold all the same come back with the daily housekeeping | covered | `KeepLocalTest::testKeptLocalFilesThatAreStillColdComeBackDaily` | |
 | Sidebar API: state, why a file is not moved, keep local, bring back | covered | `KeepLocalTest::testTheSidebarApiShowsTheStateAndKeepsFilesLocal` | |
 | Only users who may change a file keep it local; other users' files are not even visible; administrators can switch it off | covered | `KeepLocalTest::testOnlyUsersWhoMayChangeAFileKeepItLocal` | |

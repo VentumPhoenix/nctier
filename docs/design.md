@@ -511,11 +511,11 @@ A user can **keep a file or a folder local**. A folder kept local covers
 everything below it. Kept-local files are never uploaded and never evicted:
 an eviction asks again under the file's lock, just before the swap, so a
 file kept local while it runs stays local. Keeping a cold file local brings
-it back, also over the cache budget.
-So does moving, copying or restoring a cold file from the trash bin into a
-folder kept local, and daily housekeeping brings back whatever is kept local
-but cold all the same (a recall that failed, a change behind Nextcloud's
-back). Pins are stored by file id (`nctier_pins`), so they survive renames
+it back, also over the cache budget. So does moving, copying or restoring a
+cold file from the trash bin into a folder kept local, or restoring a cold
+version there, and daily housekeeping brings back whatever is kept local but
+cold all the same (a recall that failed, a change behind Nextcloud's back).
+Pins are stored by file id (`nctier_pins`), so they survive renames
 and moves; pins of deleted files are removed daily. Only users who may
 change a file can keep it local, and the administrator can switch the
 feature off.

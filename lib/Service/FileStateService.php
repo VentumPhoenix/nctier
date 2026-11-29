@@ -149,7 +149,8 @@ class FileStateService {
 
 	/**
 	 * After a write, or a touch, which follows restoring a version: an
-	 * overwritten cold file is hot, a restored cold version is cold.
+	 * overwritten cold file is hot, a restored cold version is cold, and
+	 * comes back if the file is kept local.
 	 */
 	public function contentChanged(Node $node): void {
 		$this->indexNewCopies();
@@ -159,8 +160,8 @@ class FileStateService {
 		$row = $this->index->get((int)$node->getId());
 		// Without a row, the file can only be cold if a placeholder was put
 		// there whole: restoring a version moves the old file into place.
-		if ($row !== null || $node->getSize() >= PlaceholderFormat::MIN_FILE_SIZE) {
-			$this->syncIndex($node, $row);
+		if (($row !== null || $node->getSize() >= PlaceholderFormat::MIN_FILE_SIZE) && $this->syncIndex($node, $row)) {
+			$this->arrived($node);
 		}
 	}
 
@@ -206,31 +207,37 @@ class FileStateService {
 	 * hot (no row). Only what is certain is written; a damaged or unreadable
 	 * file is left to the sweep. Reads the file's first bytes through its own
 	 * storage; only for a placeholder it asks the database for its object.
+	 *
+	 * @return bool whether the index has the file as cold now
 	 */
-	private function syncIndex(File $node, ?FileRow $row): void {
+	private function syncIndex(File $node, ?FileRow $row): bool {
 		$located = TieringWrapper::below($node->getStorage(), $node->getInternalPath());
 		if ($located === null) {
-			return;
+			return false;
 		}
 		[$wrapper, $path] = $located;
 		try {
 			$placeholder = $wrapper->probe($path);
 		} catch (\Throwable) {
-			return;
+			return false;
 		}
 		if ($placeholder === null) {
 			if ($row !== null) {
 				// Overwritten: hot now. The old content is a version, or gone.
 				$this->index->deleteIf($row->fileId, $row->objectId, $row->state);
 			}
-			return;
+			return false;
 		}
 		$object = $this->objects->findByKey($placeholder->storeId, $placeholder->objectKey);
-		if ($object === null || ($row !== null && $row->objectId === $object->id && $row->state === FileState::COLD)) {
-			return;
+		if ($object === null) {
+			// Not one of this store's objects: the sweep reports it.
+			return false;
 		}
-		$this->index->put((int)$node->getId(), $object->id, FileState::COLD, $wrapper->getCache()->getNumericStorageId(),
-			$placeholder->size, $placeholder->mtime, 0, null, $this->time->getTime());
+		if ($row === null || $row->objectId !== $object->id || $row->state !== FileState::COLD) {
+			$this->index->put((int)$node->getId(), $object->id, FileState::COLD, $wrapper->getCache()->getNumericStorageId(),
+				$placeholder->size, $placeholder->mtime, 0, null, $this->time->getTime());
+		}
+		return true;
 	}
 
 	/**

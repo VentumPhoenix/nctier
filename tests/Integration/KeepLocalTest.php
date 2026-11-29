@@ -225,27 +225,55 @@ final class KeepLocalTest extends IntegrationTestCase {
 		self::assertSame(204, $this->dav('PUT', $uid, 'a.jpg', self::randomContent(200_000))['status']);
 		self::assertSame('hot', $this->listedStates($uid, '')['a.jpg'][0]);
 
+		$this->restoreVersion($uid, 'a.jpg', $old);
+
+		$this->assertPlaceholder($this->file($uid, 'a.jpg'));
+		self::assertSame('cold', $this->listedStates($uid, '')['a.jpg'][0], 'The restored version is cold');
+		self::assertTrue($old === $this->dav('GET', $uid, 'a.jpg')['body']);
+	}
+
+	/**
+	 * Restoring a cold version of a file in a folder kept local brings it
+	 * back, like a cold file that arrives there.
+	 */
+	public function testARestoredColdVersionInAFolderKeptLocalComesBack(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'Album/a.jpg', $old = self::randomContent(300_000));
+		self::assertSame(204, $this->dav('PUT', $uid, 'Album/a.jpg', self::randomContent(200_000))['status']);
+		Server::get(FileStateService::class)->setPinned($this->userFolder($uid)->get('Album'), $uid, true);
+		$queue = Server::get(RecallQueue::class);
+		self::assertFalse($queue->isQueued($this->file($uid, 'Album/a.jpg')->getId()), 'Hot when the folder is kept local');
+
+		$this->restoreVersion($uid, 'Album/a.jpg', $old);
+
+		self::assertTrue($queue->isQueued($this->file($uid, 'Album/a.jpg')->getId()), 'The restored cold version is brought back');
+		$this->runJob(RecallJob::class);
+		$this->assertNotPlaceholder($this->file($uid, 'Album/a.jpg'));
+		self::assertTrue($old === $this->file($uid, 'Album/a.jpg')->getContent());
+	}
+
+	/**
+	 * Roll a file back to its old version with this content, as the Files
+	 * app does.
+	 */
+	private function restoreVersion(string $uid, string $path, string $content): void {
 		$this->loginAsUser($uid);
 		$user = Server::get(IUserManager::class)->get($uid);
 		$versions = Server::get(IVersionManager::class);
-		$file = $this->file($uid, 'a.jpg');
-		$coldVersion = null;
+		$file = $this->file($uid, $path);
+		$found = null;
 		foreach ($versions->getVersionsForFile($user, $file) as $version) {
 			if ((int)$version->getRevisionId() === $file->getMTime()) {
 				continue;
 			}
 			$handle = $versions->read($version);
-			if (is_resource($handle) && stream_get_contents($handle) === $old) {
-				$coldVersion = $version;
+			if (is_resource($handle) && stream_get_contents($handle) === $content) {
+				$found = $version;
 			}
 		}
-		self::assertNotNull($coldVersion);
-		$versions->rollback($coldVersion);
+		self::assertNotNull($found, 'A version of ' . $path . ' with this content');
+		$versions->rollback($found);
 		$this->logout();
-
-		$this->assertPlaceholder($this->file($uid, 'a.jpg'));
-		self::assertSame('cold', $this->listedStates($uid, '')['a.jpg'][0], 'The restored version is cold');
-		self::assertTrue($old === $this->dav('GET', $uid, 'a.jpg')['body']);
 	}
 
 	/**
