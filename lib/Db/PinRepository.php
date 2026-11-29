@@ -162,11 +162,6 @@ class PinRepository {
 	}
 
 	/**
-	 * Cold files below a folder of a storage.
-	 *
-	 * @return list<int>
-	 */
-	/**
 	 * Files kept local that are cold all the same: pinned cold files, and cold
 	 * files below folders kept local. They got there after the pin (moved,
 	 * copied or restored into such a folder), or their recall failed.
@@ -216,6 +211,11 @@ class PinRepository {
 		return $folders;
 	}
 
+	/**
+	 * Cold files below a folder of a storage.
+	 *
+	 * @return list<int>
+	 */
 	public function coldFilesBelow(int $storageId, string $folderPath, int $limit): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('n.fileid')->from('nctier_files', 'n')

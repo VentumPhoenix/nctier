@@ -191,9 +191,6 @@ class FileIndex {
 	}
 
 	/**
-	 * @return array<string, array{count: int, bytes: int}> keyed by state name
-	 */
-	/**
 	 * The index state of every child of a folder (null for hot files), in one
 	 * query, for folder listings.
 	 *
@@ -228,6 +225,9 @@ class FileIndex {
 		return $fileId === false ? null : (int)$fileId;
 	}
 
+	/**
+	 * @return array<string, array{count: int, bytes: int}> keyed by state name
+	 */
 	public function statistics(): array {
 		// Only files that still exist: rows of deleted files stay until the
 		// next sweep removes them, and must not count towards the cache budget.
