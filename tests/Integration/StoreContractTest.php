@@ -21,6 +21,7 @@ use OCA\NcTier\Store\UploadSource;
 use OCA\NcTier\Store\VerificationFailedException;
 use OCA\NcTier\Stream\ObjectReadStream;
 use OCA\NcTier\Stream\SourceChangedException;
+use OCA\NcTier\Tests\Integration\Support\SftpClient;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -305,7 +306,7 @@ final class StoreContractTest extends TestCase {
 		$pair = SftpStore::generateKeyPair('nctier-test');
 		self::assertStringStartsWith('ssh-rsa ', $pair['public']);
 		[$host, $port, $user, $password] = self::SFTP_SHELL;
-		$admin = new \phpseclib\Net\SFTP($host, $port, 10);
+		$admin = SftpClient::connect($host, $port);
 		self::assertTrue($admin->login($user, $password));
 		$admin->mkdir('.ssh');
 		$admin->chmod(0700, '.ssh');
@@ -473,7 +474,7 @@ final class StoreContractTest extends TestCase {
 			return;
 		}
 		[$host, $port, $user, $password] = self::SFTP_SHELL;
-		$sftp = new \phpseclib\Net\SFTP($host, $port, 10);
+		$sftp = SftpClient::connect($host, $port);
 		self::assertTrue($sftp->login($user, $password));
 		$describe = $store->describe();
 		$root = substr($describe, strpos($describe, '/', strlen('sftp://')) + 1);

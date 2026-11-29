@@ -11,6 +11,7 @@ namespace OCA\NcTier\Tests\Integration;
 
 use OCA\NcTier\Placeholder\PlaceholderFile;
 use OCA\NcTier\Service\PlaceholderProvider;
+use OCA\NcTier\Tests\Integration\Support\SftpClient;
 use OCP\Server;
 
 /**
@@ -94,7 +95,7 @@ final class ExternalStorageTest extends IntegrationTestCase {
 	public function testCopyToANonLocalExternalStorageCarriesTheRealContent(): void {
 		$uid = $this->createUser();
 		$root = '/config/external-' . bin2hex(random_bytes(4));
-		$sftp = new \phpseclib\Net\SFTP('sftp-shell', 2222, 10);
+		$sftp = SftpClient::connect('sftp-shell', 2222);
 		self::assertTrue($sftp->login('nas', 'nas-password'));
 		self::assertTrue($sftp->mkdir($root));
 		$output = $this->occ('files_external:create', '/Remote', 'sftp', 'password::password',

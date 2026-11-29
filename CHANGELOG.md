@@ -25,6 +25,9 @@ versions with a suffix such as `-beta.1` are pre-releases.
   whether it is hot or cold, says why a file is not moved (its type, its
   size), keeps it local and brings a cold file back.
 - German translation, informal (de) and formal (de_DE).
+- When an SFTP server closes connections right away, the error now
+  mentions OpenSSH's PerSourcePenalties (on by default since OpenSSH 9.8),
+  which refuses connections for a while after failed logins.
 
 ### Changed
 

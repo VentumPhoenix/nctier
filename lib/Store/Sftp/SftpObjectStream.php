@@ -9,8 +9,6 @@ declare(strict_types=1);
 
 namespace OCA\NcTier\Store\Sftp;
 
-use phpseclib\Net\SFTP;
-
 /**
  * Sequential read stream over one remote file (registered as nctiersftp://).
  *
@@ -18,8 +16,8 @@ use phpseclib\Net\SFTP;
  * a pipelined reader it never leaves a request outstanding between calls, so
  * the SFTP connection can be used for other operations in between.
  *
- * Uses phpseclib 2's packet methods the same way Nextcloud's own
- * OCA\Files_External\Lib\Storage\SFTPReadStream does.
+ * Sends the SSH_FXP packets itself (SftpSession), the same way Nextcloud's
+ * own OCA\Files_External\Lib\Storage\SFTPReadStream does.
  *
  * @psalm-suppress PropertyNotSetInConstructor stream wrapper instances are created by PHP
  */
@@ -30,7 +28,7 @@ final class SftpObjectStream {
 	/** @var resource|null set by PHP */
 	public $context;
 
-	private SFTP $sftp;
+	private SftpSession $sftp;
 	private string $handle = '';
 	private int $position = 0;
 	private string $buffer = '';
@@ -39,7 +37,7 @@ final class SftpObjectStream {
 	/**
 	 * @return resource
 	 */
-	public static function open(SFTP $sftp, string $remotePath, int $offset) {
+	public static function open(SftpSession $sftp, string $remotePath, int $offset) {
 		if (!in_array(self::PROTOCOL, stream_get_wrappers(), true)) {
 			stream_wrapper_register(self::PROTOCOL, self::class);
 		}
@@ -53,7 +51,7 @@ final class SftpObjectStream {
 
 	public function stream_open(string $path, string $mode, int $options, ?string &$openedPath): bool {
 		$contextOptions = stream_context_get_options($this->context)[self::PROTOCOL] ?? null;
-		if (!is_array($contextOptions) || !($contextOptions['sftp'] ?? null) instanceof SFTP) {
+		if (!is_array($contextOptions) || !($contextOptions['sftp'] ?? null) instanceof SftpSession) {
 			return false;
 		}
 		$this->sftp = $contextOptions['sftp'];
@@ -61,11 +59,11 @@ final class SftpObjectStream {
 		$remote = (string)$contextOptions['path'];
 
 		$packet = pack('Na*N2', strlen($remote), $remote, NET_SFTP_OPEN_READ, 0);
-		if (!$this->sftp->_send_sftp_packet(NET_SFTP_OPEN, $packet)) {
+		if (!$this->sftp->sendPacket(NET_SFTP_OPEN, $packet)) {
 			return false;
 		}
-		$response = $this->sftp->_get_sftp_packet();
-		if ($this->sftp->packet_type !== NET_SFTP_HANDLE) {
+		$response = $this->sftp->receivePacket();
+		if ($response === false || $this->sftp->packetType() !== NET_SFTP_HANDLE) {
 			return false;
 		}
 		$this->handle = substr($response, 4);
@@ -91,7 +89,7 @@ final class SftpObjectStream {
 
 	public function stream_close(): void {
 		if ($this->handle !== '') {
-			$this->sftp->_close_handle($this->handle);
+			$this->sftp->closeHandle($this->handle);
 			$this->handle = '';
 		}
 	}
@@ -112,16 +110,19 @@ final class SftpObjectStream {
 	 */
 	private function fetch(): ?string {
 		$packet = pack('Na*N3', strlen($this->handle), $this->handle, intdiv($this->position, 4294967296), $this->position % 4294967296, self::CHUNK);
-		if (!$this->sftp->_send_sftp_packet(NET_SFTP_READ, $packet)) {
+		if (!$this->sftp->sendPacket(NET_SFTP_READ, $packet)) {
 			return null;
 		}
-		$response = $this->sftp->_get_sftp_packet();
-		if ($this->sftp->packet_type === NET_SFTP_DATA) {
+		$response = $this->sftp->receivePacket();
+		if ($response === false) {
+			return null;
+		}
+		if ($this->sftp->packetType() === NET_SFTP_DATA) {
 			$data = substr($response, 4);
 			$this->position += strlen($data);
 			return $data;
 		}
-		if ($this->sftp->packet_type === NET_SFTP_STATUS) {
+		if ($this->sftp->packetType() === NET_SFTP_STATUS) {
 			$status = unpack('N', substr($response, 0, 4));
 			if (is_array($status) && $status[1] === NET_SFTP_STATUS_EOF) {
 				$this->eof = true;

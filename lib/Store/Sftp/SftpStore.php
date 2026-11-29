@@ -20,8 +20,6 @@ use OCA\NcTier\Store\UploadSource;
 use OCA\NcTier\Store\VerificationFailedException;
 use OCA\NcTier\Stream\HashingReader;
 use OCA\NcTier\Stream\RangeReader;
-use phpseclib\Crypt\RSA;
-use phpseclib\Net\SFTP;
 
 /**
  * Store on an SFTP server (TrueNAS, any Linux/BSD box with OpenSSH).
@@ -32,7 +30,7 @@ use phpseclib\Net\SFTP;
  * which enforces write-once objects (design §5.3).
  */
 final class SftpStore implements RemoteStore {
-	private ?SFTP $sftp = null;
+	private ?SftpSession $sftp = null;
 	private ?string $rootPath = null;
 	/** null = not detected yet, '' = not available, otherwise the hash command */
 	private ?string $hashCommand = null;
@@ -59,29 +57,42 @@ final class SftpStore implements RemoteStore {
 	 * Fingerprint of the server's host key, for trust-on-first-use.
 	 */
 	public static function probeHostKey(string $host, int $port, int $timeout): string {
-		$ssh = new SFTP($host, $port, $timeout);
-		// phpseclib raises a PHP notice when it cannot connect; the exception
-		// below says the same, without a stray warning in the log.
-		$key = @$ssh->getServerPublicHostKey();
+		$ssh = SftpSession::create($host, $port, $timeout);
+		$key = $ssh->getServerPublicHostKey();
 		if (!is_string($key)) {
-			throw new StoreUnavailableException('Cannot connect to ' . $host . ':' . $port);
+			throw new StoreUnavailableException(self::cannotConnect($host, $port, $ssh->failure()));
 		}
 		$ssh->disconnect();
 		return self::fingerprint($key);
 	}
 
 	/**
+	 * An RSA key pair: the private key in PEM, the public key in the format of
+	 * authorized_keys.
+	 *
 	 * @return array{private: string, public: string}
 	 */
 	public static function generateKeyPair(string $comment): array {
 		$resource = openssl_pkey_new(['private_key_bits' => 3072, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
-		if ($resource === false || !openssl_pkey_export($resource, $private)) {
+		$details = $resource === false ? false : openssl_pkey_get_details($resource);
+		if ($resource === false || !is_array($details) || !isset($details['rsa']['n'], $details['rsa']['e'])
+			|| !openssl_pkey_export($resource, $private)) {
 			throw new \RuntimeException('Cannot generate an RSA key pair with OpenSSL');
 		}
-		$rsa = new RSA();
-		$rsa->loadKey($private);
-		$rsa->setComment($comment);
-		return ['private' => $private, 'public' => (string)$rsa->getPublicKey(RSA::PUBLIC_FORMAT_OPENSSH)];
+		// RFC 4253, 6.6: string "ssh-rsa", mpint e, mpint n.
+		$string = static fn (string $bytes): string => pack('N', strlen($bytes)) . $bytes;
+		$mpint = static fn (string $bytes): string => $string((ord($bytes[0]) & 0x80) !== 0 ? "\0" . $bytes : $bytes);
+		$blob = $string('ssh-rsa') . $mpint($details['rsa']['e']) . $mpint($details['rsa']['n']);
+		return ['private' => $private, 'public' => 'ssh-rsa ' . base64_encode($blob) . ' ' . $comment];
+	}
+
+	private static function cannotConnect(string $host, int $port, string $reason): string {
+		$message = sprintf('Cannot connect to %s:%d', $host, $port) . ($reason === '' ? '' : ': ' . $reason);
+		if (str_contains($reason, 'Connection closed by server')) {
+			// OpenSSH's PerSourcePenalties, on by default since 9.8.
+			$message .= '. OpenSSH 9.8 and later refuse connections for a while after failed logins from the same address: check the credentials, then wait a few minutes.';
+		}
+		return $message;
 	}
 
 	public static function fingerprint(string $hostKey): string {
@@ -187,7 +198,7 @@ final class SftpStore implements RemoteStore {
 			$ok = $sftp->put($temp, static function (int $length) use ($reader): ?string {
 				$chunk = $reader->read($length);
 				return $chunk === '' ? null : $chunk;
-			}, SFTP::SOURCE_CALLBACK);
+			}, SftpSession::SOURCE_CALLBACK);
 			if (!$ok) {
 				$this->assertConnected();
 				throw new StoreException('Upload to ' . $temp . ' failed: ' . $this->lastError());
@@ -358,16 +369,16 @@ final class SftpStore implements RemoteStore {
 		return $removed;
 	}
 
-	private function connection(): SFTP {
+	private function connection(): SftpSession {
 		if ($this->sftp !== null && $this->sftp->isConnected()) {
 			return $this->sftp;
 		}
 		$this->drop();
-		$sftp = new SFTP($this->host, $this->port, $this->timeout);
+		$sftp = SftpSession::create($this->host, $this->port, $this->timeout);
 		$sftp->setTimeout($this->timeout);
-		$hostKey = @$sftp->getServerPublicHostKey();
+		$hostKey = $sftp->getServerPublicHostKey();
 		if (!is_string($hostKey)) {
-			throw new StoreUnavailableException(sprintf('Cannot connect to %s:%d', $this->host, $this->port));
+			throw new StoreUnavailableException(self::cannotConnect($this->host, $this->port, $sftp->failure()));
 		}
 		$fingerprint = self::fingerprint($hostKey);
 		if ($this->hostKeyFingerprint === '') {
@@ -378,14 +389,14 @@ final class SftpStore implements RemoteStore {
 			throw new StoreException(sprintf('SFTP host key mismatch: expected %s, got %s. Possible man-in-the-middle attack; refusing to log in.', $this->hostKeyFingerprint, $fingerprint));
 		}
 		if ($this->privateKey !== '') {
-			$credential = new RSA();
-			if (!$credential->loadKey($this->privateKey)) {
+			$credential = SftpSession::privateKey($this->privateKey);
+			if ($credential === null) {
 				throw new StoreException('The configured private key cannot be loaded (RSA keys in PEM format are supported)');
 			}
 		} else {
 			$credential = $this->password;
 		}
-		if (!@$sftp->login($this->user, $credential)) {
+		if (!$sftp->login($this->user, $credential)) {
 			if (!$sftp->isConnected()) {
 				throw new StoreUnavailableException(sprintf('Connection to %s:%d lost while logging in', $this->host, $this->port));
 			}
@@ -432,7 +443,7 @@ final class SftpStore implements RemoteStore {
 			return;
 		}
 		$sftp = $this->connection();
-		if (!$sftp->is_dir($dir) && !$sftp->mkdir($dir, -1, true) && !$sftp->is_dir($dir)) {
+		if (!$sftp->isDir($dir) && !$sftp->mkdir($dir, -1, true) && !$sftp->isDir($dir)) {
 			$this->assertConnected();
 			throw new StoreException('Cannot create directory ' . $dir . ': ' . $this->lastError());
 		}

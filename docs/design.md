@@ -251,9 +251,13 @@ missing, as in §7.3.
 - **Local directory**: for a NAS mounted into the server (NFS/SMB). Marked as
   advanced, because a hanging mount blocks PHP processes.
 
-Libraries: Nextcloud 31 bundles `aws/aws-sdk-php` 3.369 and
-`phpseclib/phpseclib` 2.0.48; nctier uses those, behind its own `RemoteStore`
-interface, so a future server upgrade only affects two adapter classes.
+Libraries: nctier uses the `aws/aws-sdk-php` and `phpseclib/phpseclib` that
+Nextcloud bundles, behind its own `RemoteStore` interface. Nextcloud 31
+bundles phpseclib 2 (namespace `phpseclib`), later releases phpseclib 3
+(namespace `phpseclib3`), which throws exceptions where version 2 returned
+false. `SftpSession` hides the difference: it gives the SFTP store the
+behaviour of version 2 with either, so a dropped connection is an offline
+NAS with both.
 
 The test suite runs against an OpenSSH server with shell access, a chrooted
 SFTP-only server, and RustFS as the S3-compatible server. MinIO no longer
