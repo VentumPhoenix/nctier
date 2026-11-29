@@ -2,7 +2,8 @@
 # SPDX-FileCopyrightText: 2026 VentumPhoenix
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Upgrade test: installs a published release (default: the latest) in a
+# Upgrade test: installs a published release (default: the latest one that
+# is not this checkout's version) in a
 # Nextcloud of its own, makes files cold with it, switches to this checkout,
 # runs occ upgrade, and checks that nothing was lost and that the new version
 # works on the old data. Uses only commands the old release has.
@@ -17,7 +18,8 @@ export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")"
 export COMPOSE_PROJECT_NAME=nctier-upgrade NEXTCLOUD_PORT="${NEXTCLOUD_PORT:-8082}"
 
-tag="${1:-$(gh release list --limit 1 --json tagName --jq '.[0].tagName')}"
+version="$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' ../appinfo/info.xml | head -n 1)"
+tag="${1:-$(gh release list --limit 20 --json tagName --jq "[.[] | select(.tagName != \"v$version\")][0].tagName")}"
 release="../build/upgrade/$tag"
 rm -rf "$release"
 mkdir -p "$release"
@@ -80,7 +82,6 @@ for _ in $(seq 1 60); do
 	sleep 2
 done
 occ upgrade
-version="$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' ../appinfo/info.xml | head -n 1)"
 occ app:list --shipped=false | grep -q "nctier: $version" || fail "nctier was not upgraded to $version"
 
 echo "== Checks"
