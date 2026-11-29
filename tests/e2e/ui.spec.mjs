@@ -9,6 +9,7 @@
 import { expect, test } from '@playwright/test'
 
 const USER = 'e2e-user'
+const USER_DE = 'e2e-user-de'
 const PASSWORD = 'E2e-Password-7!x'
 
 async function login(page, user, password) {
@@ -58,6 +59,16 @@ test('the sidebar tab says why a file is not moved', async ({ page }) => {
 	await page.getByRole('tab', { name: 'Cold storage' }).click()
 	await expect(page.getByText('Hot: stored on this server.')).toBeVisible()
 	await expect(page.getByText('Files of this type are not moved to cold storage.')).toBeVisible()
+})
+
+test('the Files app speaks the language of the user', async ({ page }) => {
+	await login(page, USER_DE, PASSWORD)
+	await page.goto('/index.php/apps/files/files?dir=/Urlaub')
+
+	await action(page, 'kalt.jpg', 'nctier-cold').click()
+	await expect(page.getByText('Kalt: auf dem NAS gespeichert.')).toBeVisible()
+	await expect(page.getByLabel('Diese Datei nie in den Kaltspeicher verschieben')).not.toBeChecked()
+	await expect(page.getByRole('button', { name: 'Jetzt zurückholen' })).toBeVisible()
 })
 
 test('the admin page has a simple and an advanced view', async ({ page }) => {

@@ -24,6 +24,7 @@ versions with a suffix such as `-beta.1` are pre-releases.
   pin. The tab "Cold storage" in the details of a file or folder shows
   whether it is hot or cold, says why a file is not moved (its type, its
   size), keeps it local and brings a cold file back.
+- German translation, informal (de) and formal (de_DE).
 
 ### Changed
 

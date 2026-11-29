@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\NcTier\Tests\Integration;
 
 use OCA\NcTier\Service\FileStateService;
+use OCP\IConfig;
 use OCP\IUserManager;
 use OCP\Server;
 
@@ -20,6 +21,8 @@ use OCP\Server;
  */
 final class E2eFixtureTest extends IntegrationTestCase {
 	public const USER = 'e2e-user';
+	/** The same, for a user whose language is German. */
+	public const USER_DE = 'e2e-user-de';
 	public const PASSWORD = 'E2e-Password-7!x';
 
 	protected function setUp(): void {
@@ -43,12 +46,17 @@ final class E2eFixtureTest extends IntegrationTestCase {
 		$pinned = $this->writeFile(self::USER, 'Holiday/pinned.jpg', self::photo());
 		$this->writeFile(self::USER, 'Holiday/notes.txt', self::randomContent(100_000));
 		$this->age($cold);
+		$users->get(self::USER_DE)?->delete();
+		$users->createUser(self::USER_DE, self::PASSWORD);
+		Server::get(IConfig::class)->setUserValue(self::USER_DE, 'core', 'lang', 'de');
+		$this->age($this->writeFile(self::USER_DE, 'Urlaub/kalt.jpg', self::photo()));
 		$this->tier();
 		Server::get(FileStateService::class)->setPinned($this->file(self::USER, 'Holiday/pinned.jpg'), self::USER, true);
 		// The admin page shows the defaults.
 		$this->settings->set('mimetypes', '');
 
 		$this->assertPlaceholder($this->file(self::USER, 'Holiday/cold.jpg'));
+		$this->assertPlaceholder($this->file(self::USER_DE, 'Urlaub/kalt.jpg'));
 		$this->assertNotPlaceholder($this->file(self::USER, 'Holiday/hot.jpg'));
 		self::assertNotNull($pinned);
 	}

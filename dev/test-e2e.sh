@@ -15,7 +15,11 @@ occ() { docker compose exec -T -u www-data nextcloud php occ "$@"; }
 # The welcome wizard would cover the page of a user's first login.
 occ app:disable firstrunwizard >/dev/null 2>&1 || true
 
-cleanup() { occ user:delete e2e-user >/dev/null 2>&1 || true; }
+cleanup() {
+	for user in e2e-user e2e-user-de; do
+		occ user:delete "$user" >/dev/null 2>&1 || true
+	done
+}
 trap cleanup EXIT
 
 NCTIER_E2E=1 docker compose exec -T -e NCTIER_E2E=1 -u www-data -w /var/www/html/custom_apps/nctier nextcloud \

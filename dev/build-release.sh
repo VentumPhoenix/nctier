@@ -27,7 +27,7 @@ name="nctier-$version.tar.gz"
 mkdir -p "$out"
 
 git archive --format=tar --prefix=nctier/ "$ref" \
-	appinfo css img js lib templates \
+	appinfo css img js l10n lib templates \
 	tools/nctier-restore.py \
 	CHANGELOG.md LICENSE README.md docs/design.md \
 	| gzip -9 -n > "$out/$name"
@@ -36,7 +36,7 @@ git archive --format=tar --prefix=nctier/ "$ref" \
 listing="$(tar -tzf "$out/$name")"
 for required in nctier/appinfo/info.xml nctier/appinfo/routes.php nctier/lib/AppInfo/Application.php \
 	nctier/templates/admin.php nctier/js/admin.js nctier/css/admin.css nctier/img/app.svg \
-	nctier/js/nctier-files.js; do
+	nctier/js/nctier-files.js nctier/l10n/de.json nctier/l10n/de.js; do
 	if ! grep -qx "$required" <<<"$listing"; then
 		echo "Missing in the archive: $required" >&2
 		exit 1
