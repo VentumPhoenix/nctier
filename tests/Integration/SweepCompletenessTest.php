@@ -200,6 +200,46 @@ final class SweepCompletenessTest extends IntegrationTestCase {
 		}
 	}
 
+	/**
+	 * Photo libraries hold many thousands of files. The sweep writes what it
+	 * finds in batches, so its memory must not grow with their number.
+	 */
+	public function testSweepOverThousandsOfPlaceholdersStaysSmall(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'a.jpg');
+		$physical = $this->physicalPath($this->file($uid, 'a.jpg'));
+		$header = (string)file_get_contents($physical, false, null, 0, 4096);
+		$size = (int)filesize($physical);
+		$many = dirname($physical) . '/many';
+		for ($dir = 0; $dir < 10; $dir++) {
+			mkdir($many . '/' . $dir, 0770, true);
+		}
+		try {
+			for ($i = 0; $i < 5000; $i++) {
+				// Sparse copies: the header, then a hole up to the full size.
+				$handle = fopen(sprintf('%s/%d/%04d.jpg', $many, intdiv($i, 500), $i), 'xb');
+				self::assertIsResource($handle);
+				fwrite($handle, $header);
+				ftruncate($handle, $size);
+				fclose($handle);
+			}
+			usleep(1_100_000);
+			memory_reset_peak_usage();
+			$before = memory_get_usage();
+			$started = microtime(true);
+
+			$sweep = Server::get(SweepService::class)->sweep();
+
+			$seconds = microtime(true) - $started;
+			self::assertTrue($sweep->isComplete(), (string)$sweep->errorSummary());
+			self::assertGreaterThanOrEqual(5001, $sweep->placeholders);
+			self::assertLessThan(32 * 1024 * 1024, memory_get_peak_usage() - $before, 'Memory must not grow with the number of placeholders');
+			self::assertLessThan(120, $seconds, sprintf('5000 placeholders took %.1f s', $seconds));
+		} finally {
+			self::removeTree($many);
+		}
+	}
+
 	public function testUnreadableDirectoryMakesTheSweepIncomplete(): void {
 		$uid = $this->createUser();
 		$gone = $this->coldFile($uid, 'gone.jpg');

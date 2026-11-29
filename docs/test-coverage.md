@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 197 scenarios below, 192 are covered, none is partial and 5 are
+Of the 197 scenarios below, 193 are covered, none is partial and 4 are
 missing; none of the open ones is P1. The §14 table only refers back to
 rows elsewhere and is not counted.
 
@@ -377,7 +377,7 @@ Each row of the design's failure table, and where it is covered above.
 | Concurrency: GC while a copy-on-write creates a reference | covered | `ConcurrencyTest::testCopyMadeWhileGarbageCollectionTrashesTheObjectWins` | |
 | Several users in the model test, with shares between them | covered | `ModelBasedTest` (a second user copies out of a share and deletes the copies) | |
 | Files larger than 4 GiB: placeholder format, sparse placeholder, range reads and seeking past 32 bits | covered | `LargeFileTest` (no data moved); a full transfer is in "Manual checks" | |
-| Many files: pagination, sweep duration and memory | missing | | P2 |
+| Many files: pagination, sweep duration and memory | covered | `PolicyTest::testMoreCandidatesThanFitOnOnePage`, `SweepCompletenessTest::testSweepOverThousandsOfPlaceholdersStaysSmall` (5000 sparse placeholders) | |
 | Special file names: Unicode, spaces, quotes, very long names, through tier, copy, read, recall and sweep | covered | `LifecycleTest::testUnusualFileNamesGoThroughTheWholeLifecycle` | |
 | PostgreSQL and SQLite as database | covered | the whole integration suite in CI (`dev/docker-compose.postgres.yml`, `dev/docker-compose.sqlite.yml`) | |
 | Without Redis (APCu only): database locking; the web server's breaker closes with the admin page's connection test | covered | the whole integration suite in CI (`dev/docker-compose.no-redis.yml`) | |
