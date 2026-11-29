@@ -796,6 +796,8 @@ Settings live in app config. Store credentials are encrypted with Nextcloud's
 | minimum size | 1 MiB | never below 64 KiB |
 | minimum age | 60 days | since last access and last modification |
 | exclusions | none | users, groups, path patterns |
+| only these groups | everybody | |
+| file system access times | on | reads the file system saw count as use (§8.1) |
 | previews before tiering | on | sizes 256 (crop), 1024 |
 | time window | 01:00–07:00 | empty = always |
 | bandwidth up / down | unlimited | KiB/s |

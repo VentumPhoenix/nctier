@@ -10,8 +10,16 @@ a cold file streams it from the NAS and keeps a local copy for a while.
 
 > **⚠️ Beta (0.1.0-beta.1).** nctier is tested extensively against real
 > Nextcloud 31 to 35 instances (WebDAV, shares, versions, trash bin, crashes,
-> NAS outages and a randomised model test), but it is new. Use it only with data that has an
-> independent backup, and keep snapshots of the NAS dataset.
+> NAS outages and a randomised model test), but it is new. Use it only with
+> data that has an independent backup, and keep snapshots of the NAS dataset.
+
+![A cold file in the Files app, and its Cold storage tab](docs/screenshots/files.png)
+
+**Documentation:** [administrator guide](docs/admin-guide.md) (installing,
+setting up a NAS, running it) · [user guide](docs/user-guide.md) (what users
+see) · [design](docs/design.md) (how it works and why) ·
+[test coverage](docs/test-coverage.md) · [changelog](CHANGELOG.md) ·
+[security](SECURITY.md)
 
 ## Why
 
@@ -89,13 +97,19 @@ sudo -u www-data php ../occ app:enable nctier
 
 Each release lists the SHA-256 of its archive.
 
+**Updating** from an earlier release: replace the `nctier` folder with the new
+one and run `occ upgrade`. Settings, cold files and the store on the NAS are
+kept. Update nctier before Nextcloud.
+
 **From the App Store** (once nctier is listed there):
 `occ app:install nctier --allow-unstable`, later
 `occ app:update nctier --allow-unstable`. Do not switch the server's update
 channel to *beta* for this; that would offer beta versions of Nextcloud
 itself.
 
-Then open **Administration settings → Cold storage (Beta)**.
+Then open **Administration settings → Cold storage (Beta)**. The
+[administrator guide](docs/admin-guide.md) walks through setting up a TrueNAS
+for it, step by step.
 
 ## Trying it
 
@@ -158,6 +172,7 @@ dev/test-e2e.sh              # the Files app and the admin page in a browser (Pl
 dev/test-upgrade.sh          # upgrade from the latest release: nothing lost (needs gh)
 python3 tools/test_nctier_restore.py   # disaster-recovery tool
 dev/build-js.sh              # rebuild js/nctier-files.js from src/ after changing it
+dev/screenshots.sh           # retake the screenshots of the documentation
 ```
 
 The Files app integration (`src/files.js`) is bundled with esbuild into

@@ -1,0 +1,229 @@
+<!--
+  SPDX-FileCopyrightText: 2026 VentumPhoenix
+  SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+# nctier administrator guide
+
+How to install nctier, set up a NAS for it, run it and get out of trouble.
+How it works and why is in [design.md](design.md); what users see is in the
+[user guide](user-guide.md).
+
+> **⚠️ Beta.** Use nctier only with data that has an independent backup, and
+> keep snapshots of the NAS dataset: the cold files live only there.
+
+## 1. Before you start
+
+nctier needs:
+
+- Nextcloud 31 to 35 with a local data directory (not object storage as
+  primary storage), on a file system with sparse files (ext4, XFS, Btrfs,
+  ZFS)
+- server-side encryption switched off
+- background jobs run by system cron (`occ background:cron`)
+- a NAS the server reaches over SFTP (recommended for TrueNAS), S3, or as a
+  mounted directory
+
+The admin page checks the server for these and lists what is missing under
+*Environment*.
+
+## 2. Installing and updating
+
+**Installing** from a release archive:
+
+```bash
+cd /var/www/nextcloud/custom_apps     # or apps/, wherever your apps live
+curl -L https://github.com/VentumPhoenix/nctier/releases/download/v0.1.0-beta.2/nctier-0.1.0-beta.2.tar.gz | tar xz
+chown -R www-data:www-data nctier
+sudo -u www-data php ../occ app:enable nctier
+```
+
+Each release lists the SHA-256 of its archive; compare it before you
+extract.
+
+**Updating** to a newer release: replace the `nctier` folder with the new
+one, then run `sudo -u www-data php occ upgrade`. Settings, cold files and
+the store on the NAS are kept; every release is tested by upgrading from the
+one before.
+
+**Updating Nextcloud:** update nctier first, to a release that names the new
+Nextcloud version in its requirements. While nctier is disabled, which
+Nextcloud does with apps that do not support a new version, cold files
+cannot be opened. Nothing is lost then, and they open again once nctier is
+enabled.
+
+## 3. Preparing the NAS
+
+### TrueNAS over SFTP (recommended)
+
+1. **Dataset.** *Datasets → Add Dataset*, for example `tank/nctier`. Leave
+   the defaults.
+2. **User.** *Credentials → Users → Add*: a user such as `nctier`, its home
+   directory the dataset (`/mnt/tank/nctier`), and the shell `bash`. With a
+   shell, nctier checks every upload with `sha256sum` on the NAS; without
+   one it reads every upload back, which costs the same traffic again.
+   Allow password login for the first setup, or add the public key that
+   nctier generates (step 4.2).
+3. **SSH.** *System → Services → SSH*: start it, and start it
+   automatically.
+4. **Snapshots.** *Data Protection → Periodic Snapshot Tasks* on the dataset,
+   for example hourly, kept for two weeks. nctier writes every object once
+   and never changes it, so snapshots stay small. They are your way back if
+   something deletes data on the NAS.
+5. **Network.** The Nextcloud server must reach the NAS, typically through a
+   VPN such as WireGuard, Tailscale or Netbird. Check it from the server:
+   `ssh nctier@<nas address>`.
+
+OpenSSH 9.8 and later, as in recent TrueNAS releases, refuse all
+connections from an address for a while after repeated failed logins. While
+you try passwords, the NAS can therefore look offline for a few minutes;
+nctier's error message then says so.
+
+### An S3-compatible server
+
+Create a bucket and an access key that may read, write, list and delete in
+it. Give nctier the endpoint URL; most self-hosted servers (Garage, RustFS,
+SeaweedFS) need *path-style addressing*. If the server's TLS certificate is
+not signed by a public CA, import it into Nextcloud:
+`occ security:certificates:import <file>`.
+
+### A mounted directory
+
+A local directory works too, for example an NFS share of the NAS mounted on
+the server. It must be writable by the web server user. A mount that hangs
+blocks every PHP process that touches it, so SFTP or S3 is the better
+choice for a NAS that may go offline.
+
+## 4. Setting up nctier
+
+Everything is under **Administration settings → Cold storage (Beta)**. The
+**Simple** view shows what most installations need; **Advanced** shows every
+setting.
+
+### 4.1 The connection
+
+1. Choose **SFTP**, enter the NAS address, the user and the directory on
+   the NAS (a path relative to the user's home, or absolute), and the
+   password.
+2. **Detect** the host key and compare the fingerprint with the NAS:
+   `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` there. nctier never
+   logs in to a server whose key does not match.
+3. **Save**, then **Test connection**. It uploads, verifies, reads back and
+   deletes a test object.
+4. **Initialize store.** This writes nctier's marker to the directory. A
+   store belongs to one Nextcloud instance; the marker keeps a copy of the
+   instance (a test clone) from deleting its data.
+
+### 4.2 Logging in with a key (optional)
+
+**Generate key pair** and add the public key it shows to the NAS user
+(*Credentials → Users → Edit → SSH public key* on TrueNAS). The key then
+replaces the password; **Test connection** confirms it. To go back to the
+password, type it in and save.
+
+### 4.3 What moves
+
+| Setting | Default | |
+|---|---|---|
+| Kinds of files | pictures, videos, archives, disk images | audio, documents and software when chosen; *Advanced* takes any MIME type, group (`image/*`) or ending (`*.iso`) |
+| Move files not opened for | 60 days | since the last access and the last change |
+| Users may keep files local | on | "Never move to cold storage" in the Files app |
+
+*Advanced* has the rest: the minimum size (1 MiB), excluded folders, users
+and groups, the time window (01:00–07:00), bandwidth limits, the most per
+run (50 GiB), the settle period (15 minutes), local copies of opened files
+(20 GiB, kept 30 days), the minimum free space (10 GiB) and how long data
+stays on the NAS after it is no longer used (30 days, then 30 days in the
+NAS trash). The [configuration reference](design.md#12-configuration-reference)
+lists them all.
+
+### 4.4 The first run
+
+1. Set the mode to **Dry run** and click **Show what would be moved**: the
+   number of files and bytes, largest first. Nothing changes.
+2. When the list looks right, set the mode to **Active**. Tiering runs in
+   the time window, in the background.
+
+![The settings of the Simple view](screenshots/admin.png)
+
+## 5. What happens then
+
+- **Tiering** (every 15 minutes, in the time window): files that match are
+  uploaded and verified on the NAS. After the settle period they are
+  verified again and replaced by a placeholder: a sparse file with the
+  original size and date, which takes almost no space.
+- **Opening a cold file** streams it from the NAS. A recall job then brings
+  it back and keeps it locally for a while; over the local copy budget, the
+  least recently used copies become cold again first.
+- **Previews** are made before a file moves, so photo libraries stay
+  browsable, also while the NAS is offline.
+- **Housekeeping** (daily): a manifest of all cold files on the NAS for
+  disaster recovery, and files kept local that are cold all the same come
+  back. Weekly, a sweep checks every placeholder and an audit checks every
+  object on the NAS. Data nothing refers to any more is deleted from the NAS
+  only after two sweeps and the retention period, through the NAS trash.
+
+Users see which files are cold and can keep files local; see the
+[user guide](user-guide.md).
+
+## 6. Watching it
+
+- The admin page shows the state: cold files, local copies, objects on the
+  NAS, the last sweep and health check, and problems.
+- Administrators get a Nextcloud notification for every problem, once. An
+  offline NAS is reported after 30 minutes, not at every reboot.
+- On the command line: `occ nctier:status`, `occ nctier:tier --dry-run`,
+  and `occ nctier:inspect <path>` for what one file is.
+
+## 7. When something goes wrong
+
+**The NAS is offline.** Cold files fail with HTTP 503 ("temporarily
+unavailable") until it is back; browsing, previews, uploads and edits keep
+working, and so does restoring from the trash bin. Downloading a folder with
+cold files as a ZIP file is refused until then. Tiering, recalls and
+cleanup pause and resume by themselves.
+
+**Login refused.** The password or key is wrong; nctier says so and does not
+treat it as an offline NAS. Fix it on the admin page. If the NAS then still
+seems offline, OpenSSH may be refusing connections for a while after the
+failed logins (see 3.).
+
+**Data missing on the NAS.** `occ nctier:audit` lists the files affected.
+Tiering and cleanup pause until the data is back, for example from a ZFS
+snapshot, or until you accept the loss: delete the affected files in
+Nextcloud (also from the trash bin), run `occ nctier:sweep`, then
+`occ nctier:audit --forget-lost`.
+
+**Database restored or lost.** `occ nctier:sweep` rebuilds nctier's tables
+from the placeholders.
+
+**Server lost.** The NAS holds a daily manifest of all cold files.
+[`tools/nctier-restore.py`](../tools/nctier-restore.py) rebuilds a folder
+tree from it, directly on the NAS, without Nextcloud (Python 3 only).
+
+**Server-side encryption switched on.** nctier stops tiering. Nothing is
+lost: cold files stay readable, and `occ nctier:recall --all` brings them
+back. Nextcloud itself cannot read old versions of files written before
+encryption was switched on, cold or not.
+
+## 8. Removing nctier
+
+Run `occ nctier:recall --all` first. It switches tiering off, brings back
+every cold file, also in the trash bin and in versions, keeps the minimum
+free space, and tells you when nothing is left. Only then disable the app.
+The data on the NAS stays where it is; delete it there when you no longer
+need it.
+
+## 9. Commands
+
+| Command | |
+|---|---|
+| `nctier:status [--output=json]` | state, store, counts, problems |
+| `nctier:store:configure --type=sftp\|s3\|local [options] [--keep]` | set the connection (`--keep` keeps options not given) |
+| `nctier:store:test` | connection test; shows the host key fingerprint |
+| `nctier:store:init [--adopt]` | initialise the store (`--adopt` an existing one) |
+| `nctier:tier [--dry-run] [--force] [--user=] [--max-files=] [--max-bytes=]` | run tiering now (`--force` outside the time window and mode) |
+| `nctier:evict [--force] [--max-files=]` | make local copies of cold files cold again |
+| `nctier:recall <path>\|--file-id=\|--all` | bring files back |
+| `nctier:inspect <path>` | what a file is: hot, cold, its object |
+| `nctier:sweep [--gc] [--dry-run] [--confirm-instance]` | check every placeholder; collect garbage |
+| `nctier:audit [--forget-lost]` | check every object on the NAS |
