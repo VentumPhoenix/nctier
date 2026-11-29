@@ -164,6 +164,37 @@ jobs:
           path: tests/e2e/results/
           if-no-files-found: ignore
 
+  encryption:
+    name: Server-side encryption switched on (Nextcloud ${{ matrix.version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["31", "35"]
+    env:
+      NEXTCLOUD_IMAGE: nextcloud:${{ matrix.version }}-apache
+      # EncryptionTest switches encryption on for good: an instance of its own.
+      NCTIER_ENCRYPTION: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          coverage: none
+          tools: composer:v2
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress
+      - name: Start Nextcloud and test servers
+        run: dev/setup.sh
+      - name: Encryption test
+        run: dev/test-integration.sh --filter EncryptionTest
+      - name: Nextcloud log on failure
+        if: failure()
+        run: |
+          cd dev
+          docker compose exec -T nextcloud tail -n 200 /var/www/html/data/nextcloud.log || true
+
   upgrade:
     name: Upgrade from the latest release (Nextcloud 31)
     runs-on: ubuntu-latest

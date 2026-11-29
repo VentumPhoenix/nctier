@@ -16,8 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 224 scenarios below, 223 are covered, none is partial and 1 is
-missing; none of the open ones is P1. The §14 table only refers back to
+All 224 scenarios below are covered. The §14 table only refers back to
 rows elsewhere and is not counted.
 
 ## Read this first
@@ -396,7 +395,7 @@ Fix them along with the tests.
 | Group folders serve placeholders that were moved there; the sweep keeps their objects; `recall --all` lists them | covered | `GroupFolderTest::testColdFileMovedIntoAGroupFolderIsServedAndKeepsItsObject` | |
 | Files flagged as encrypted (end-to-end, server-side left-overs) are never tiered | covered | `LifecycleTest::testFilesMarkedEncryptedAreNeverTiered` | |
 | Server-side encryption enabled after files went cold: tiering stops, also with `--force`, the problem is shown, tiering resumes once it is off | covered | `EnvironmentChecksTest::testTieringStopsWhileServerSideEncryptionIsEnabled` (encryption flag only) | |
-| ... and cold files stay readable with the encryption app really enabled | missing | needs an instance with an encryption module | P2 |
+| ... and with the encryption app really enabled: cold files read, copy and keep their old content as a version; tiering stops; `recall --all` brings everything back, versions included. Old versions of files written before encryption cannot be read through Nextcloud, cold or not (Nextcloud flags them encrypted); their content stays intact | covered | `EncryptionTest` in an instance of its own (CI job `encryption`, Nextcloud 31 and 35) | |
 
 ## §14 Failure modes
 
