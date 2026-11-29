@@ -152,15 +152,6 @@
 		return { type, options }
 	}
 
-	const CHECKBOX_DEFAULTS = {
-		previews_before_tiering: 'yes',
-		recall_on_access: 'yes',
-		never_delete: 'no',
-		read_only_store: 'no',
-		allow_user_pins: 'yes',
-		use_fs_atime: 'no',
-	}
-
 	// ----- Simple and Advanced view -----
 
 	const VIEW_KEY = 'nctier-admin-view'
@@ -222,7 +213,9 @@
 		form.querySelectorAll('[name]').forEach((input) => {
 			const value = settings[input.name]
 			if (input.type === 'checkbox') {
-				input.checked = (value || CHECKBOX_DEFAULTS[input.name]) === 'yes'
+				// As in effect: a switch never set shows its default.
+				const switches = (effective && effective.switches) || {}
+				input.checked = input.name in switches ? Boolean(switches[input.name]) : value === 'yes'
 			} else if (input.tagName === 'SELECT') {
 				input.value = value || 'off'
 			} else {

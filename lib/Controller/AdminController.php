@@ -125,6 +125,16 @@ class AdminController extends Controller {
 				'windowEnd' => $this->settings->windowEnd(),
 				'gcRetentionDays' => $this->settings->gcRetentionDays(),
 				'remoteTrashDays' => $this->settings->remoteTrashDays(),
+				// The switches of the page as they are in effect, defaults
+				// included: the page knows no defaults of its own.
+				'switches' => [
+					'previews_before_tiering' => $this->settings->previewsBeforeTiering(),
+					'recall_on_access' => $this->settings->recallOnAccess(),
+					'never_delete' => $this->settings->neverDelete(),
+					'read_only_store' => $this->settings->readOnlyStore(),
+					'allow_user_pins' => $this->settings->allowUserPins(),
+					'use_fs_atime' => $this->settings->useFilesystemAtime(),
+				],
 			],
 			'store' => $store,
 			'storeId' => $this->settings->storeId(),

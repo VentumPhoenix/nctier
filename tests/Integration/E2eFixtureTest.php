@@ -54,6 +54,7 @@ final class E2eFixtureTest extends IntegrationTestCase {
 		Server::get(FileStateService::class)->setPinned($this->file(self::USER, 'Holiday/pinned.jpg'), self::USER, true);
 		// The admin page shows the defaults.
 		$this->settings->set('mimetypes', '');
+		$this->settings->set('use_fs_atime', '');
 
 		$this->assertPlaceholder($this->file(self::USER, 'Holiday/cold.jpg'));
 		$this->assertPlaceholder($this->file(self::USER_DE, 'Urlaub/kalt.jpg'));

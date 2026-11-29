@@ -83,6 +83,22 @@ final class AdministrationTest extends IntegrationTestCase {
 		}
 	}
 
+	/**
+	 * The admin page shows every switch as it is in effect, a default
+	 * included; it has no defaults of its own that could differ from these.
+	 */
+	public function testTheAdminPageShowsEverySwitchAsItIsInEffect(): void {
+		$this->settings->set('use_fs_atime', '');
+		$this->settings->set('previews_before_tiering', 'no');
+
+		$switches = Server::get(AdminController::class)->status()->getData()['effective']['switches'];
+
+		self::assertTrue($switches['use_fs_atime'], 'Never set: on, as the server has it');
+		self::assertFalse($switches['previews_before_tiering']);
+		preg_match_all('/<input type="checkbox" name="([a-z_]+)"/', (string)file_get_contents(__DIR__ . '/../../templates/admin.php'), $match);
+		self::assertEqualsCanonicalizing($match[1], array_keys($switches), 'Every switch of the page');
+	}
+
 	public function testAdminEndpoints(): void {
 		$controller = Server::get(AdminController::class);
 		$status = $controller->status()->getData();

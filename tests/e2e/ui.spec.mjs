@@ -83,6 +83,8 @@ test('the admin page has a simple and an advanced view', async ({ page }) => {
 
 	await page.getByRole('tab', { name: 'Advanced' }).click()
 	await expect(page.getByLabel('Minimum size (KiB)')).toBeVisible()
+	// Never set: shown as the server has it, on.
+	await expect(page.getByLabel('Also count file system access times as use')).toBeChecked()
 	const patterns = page.getByLabel(/^File types/)
 	await expect(patterns).not.toHaveValue(/audio\/\*/)
 
