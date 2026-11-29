@@ -63,6 +63,10 @@ final class FileSwap {
 			if ($afterRename !== null) {
 				$afterRename();
 			}
+			// Size and mtime, not ctime: the rename itself gives the replaced
+			// inode a new ctime, as its link count drops. A write sets the
+			// mtime to now, and a file is only evicted with the mtime it had
+			// when it was uploaded, at least a day old (min_age_days).
 			$after = fstat($handle);
 			if ($after === false || (int)$after['size'] !== (int)$before['size'] || (int)$after['mtime'] !== (int)$before['mtime']) {
 				// Somebody wrote to the old file around the rename. Their data
