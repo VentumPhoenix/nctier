@@ -100,6 +100,60 @@ test('the admin page has a simple and an advanced view', async ({ page }) => {
 	await expect(page.locator('#nctier-policy-result')).toHaveText('Saved.')
 })
 
+/**
+ * The NAS connection: an SFTP server set up through the form, with its host
+ * key detected and a key pair generated; a new store is refused while files
+ * are cold. The local store of the other tests is put back at the end.
+ */
+test('the admin page connects an SFTP server', async ({ page }) => {
+	await login(page, 'admin', 'admin')
+	await page.goto('/index.php/settings/admin/nctier')
+	await page.getByRole('tab', { name: 'Advanced' }).click()
+	const form = page.locator('#nctier-store-form')
+	const result = page.locator('#nctier-store-result')
+	const localDirectory = await form.getByLabel('Directory on this server').inputValue()
+	expect(localDirectory).toMatch(/^\/srv\/nas\//)
+
+	try {
+		await form.getByLabel('SFTP (recommended for TrueNAS)').check()
+		await form.getByLabel('Host', { exact: true }).fill('sftp-shell')
+		await form.getByLabel('Port').fill('2222')
+		await form.getByLabel('User', { exact: true }).fill('nas')
+		await form.getByLabel('Directory on the NAS').fill('e2e-' + Date.now())
+		await form.getByLabel('Password (leave empty to keep, or use a key)').fill('nas-password')
+		await form.getByRole('button', { name: 'Detect' }).click()
+		await expect(form.getByLabel('Host key fingerprint')).toHaveValue(/^SHA256:/)
+		await expect(result).toContainText('Compare it with the NAS')
+		await form.locator('button[type="submit"]').click()
+		await expect(result).toContainText('Saved.')
+
+		// Reached, but it is not where the configured store is.
+		await form.getByRole('button', { name: 'Test connection' }).click()
+		await expect(result).toContainText('Connected to sftp://nas@sftp-shell:2222')
+		await expect(result).toContainText('The store marker nctier.json is missing')
+
+		// The generated key replaces the password; the NAS does not know it yet.
+		await form.getByRole('button', { name: 'Generate key pair' }).click()
+		await expect(page.getByLabel('Public key for the NAS')).toHaveValue(/^ssh-rsa \S+ nctier@/)
+		await form.getByRole('button', { name: 'Test connection' }).click()
+		await expect(result).toContainText('login refused')
+
+		// Cold files name the configured store: a new one is refused.
+		await form.getByLabel('Password (leave empty to keep, or use a key)').fill('nas-password')
+		await form.locator('button[type="submit"]').click()
+		await expect(result).toContainText('Saved.')
+		await form.getByRole('button', { name: 'Initialize store' }).click()
+		await expect(result).toContainText('objects belong to the configured store')
+	} finally {
+		await form.getByLabel('Local directory (e.g. NFS mount)').check()
+		await form.getByLabel('Directory on this server').fill(localDirectory)
+		await form.locator('button[type="submit"]').click()
+		await expect(result).toContainText('Saved.')
+	}
+	await form.getByRole('button', { name: 'Test connection' }).click()
+	await expect(result).toContainText('Store marker matches')
+})
+
 test('the admin page tests the connection and shows what would be moved', async ({ page }) => {
 	await login(page, 'admin', 'admin')
 	await page.goto('/index.php/settings/admin/nctier')
