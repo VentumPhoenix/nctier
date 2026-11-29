@@ -157,7 +157,7 @@ keeps such files local in every folder.
 ## 5. What happens then
 
 - **Tiering** (every 15 minutes, in the time window): files that match are
-  uploaded and verified on the NAS. After the settle period they are
+  uploaded and verified on the NAS, the largest first. After the settle period they are
   verified again and replaced by a placeholder: a sparse file with the
   original size and date, which takes almost no space.
 - **Opening a cold file** streams it from the NAS. A recall job then brings
