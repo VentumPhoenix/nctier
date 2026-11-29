@@ -13,10 +13,14 @@ use OCA\NcTier\Service\HealthService;
 use OCA\NcTier\Service\RunOptions;
 use OCA\NcTier\Service\SelfTest;
 use OCA\NcTier\Service\TieringRunner;
+use OC\Core\Command\Encryption\Disable as DisableEncryption;
+use OC\Core\Command\Encryption\Enable as EnableEncryption;
+use OCP\Encryption\IManager as IEncryptionManager;
 use OCP\IAppConfig;
 use OCP\ICacheFactory;
 use OCP\IConfig;
 use OCP\Server;
+use Symfony\Component\Console\Tester\CommandTester;
 
 /**
  * Environments nctier must refuse to tier in (design §1 non-goals, §14),
@@ -85,17 +89,22 @@ final class EnvironmentChecksTest extends IntegrationTestCase {
 		$uid = $this->createUser();
 		$file = $this->writeFile($uid, 'a.jpg', self::randomContent(200_000));
 		$this->age($file);
-		$appConfig = Server::get(IAppConfig::class);
-
-		$appConfig->setValueString('core', 'encryption_enabled', 'yes');
+		// Nextcloud's own commands store the setting with the type the release
+		// reads it with (a string up to Nextcloud 31, a boolean later). The
+		// enable command fails without an encryption module, after setting it.
+		// A value stored with another type would make it fail before that.
+		Server::get(IAppConfig::class)->deleteKey('core', 'encryption_enabled');
+		(new CommandTester(Server::get(EnableEncryption::class)))->execute([]);
+		self::assertTrue(Server::get(IEncryptionManager::class)->isEnabled());
 		try {
 			$runner = Server::get(TieringRunner::class);
 			self::assertStringContainsString('encryption', (string)$runner->runUploads(new RunOptions(false, true))->notRun);
 			self::assertStringContainsString('encryption', (string)$runner->runEvictions(new RunOptions(false, true))->notRun);
 			self::assertArrayHasKey('selftest-encryption', Server::get(HealthService::class)->problems(false));
 		} finally {
-			$appConfig->setValueString('core', 'encryption_enabled', 'no');
+			(new CommandTester(Server::get(DisableEncryption::class)))->execute([]);
 		}
+		self::assertFalse(Server::get(IEncryptionManager::class)->isEnabled());
 		$this->assertNotPlaceholder($this->file($uid, 'a.jpg'));
 
 		$this->tier();
@@ -118,12 +127,14 @@ final class EnvironmentChecksTest extends IntegrationTestCase {
 		$appConfig->method('getValueString')->willReturnCallback(static fn (string $appId, string $key, string $default = '') => $app[$appId . '.' . $key] ?? $default);
 		$cacheFactory = $this->createMock(ICacheFactory::class);
 		$cacheFactory->method('isAvailable')->willReturn($distributedCache);
+		$encryption = $this->createMock(IEncryptionManager::class);
+		$encryption->method('isEnabled')->willReturn(($app['core.encryption_enabled'] ?? 'no') === 'yes');
 
 		$selfTest = $allocated === null
-			? new SelfTest($config, $appConfig, $cacheFactory)
-			: new class($config, $appConfig, $cacheFactory, $allocated) extends SelfTest {
-				public function __construct(IConfig $config, IAppConfig $appConfig, ICacheFactory $cacheFactory, private readonly int $allocated) {
-					parent::__construct($config, $appConfig, $cacheFactory);
+			? new SelfTest($config, $appConfig, $cacheFactory, $encryption)
+			: new class($config, $appConfig, $cacheFactory, $encryption, $allocated) extends SelfTest {
+				public function __construct(IConfig $config, IAppConfig $appConfig, ICacheFactory $cacheFactory, IEncryptionManager $encryption, private readonly int $allocated) {
+					parent::__construct($config, $appConfig, $cacheFactory, $encryption);
 				}
 
 				protected function allocatedBytes(string $path): ?int {

@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\NcTier\Service;
 
 use OCA\NcTier\Placeholder\PlaceholderFile;
+use OCP\Encryption\IManager as IEncryptionManager;
 use OCP\IAppConfig;
 use OCP\ICacheFactory;
 use OCP\IConfig;
@@ -25,6 +26,7 @@ class SelfTest {
 		private readonly IConfig $config,
 		private readonly IAppConfig $appConfig,
 		private readonly ICacheFactory $cacheFactory,
+		private readonly IEncryptionManager $encryption,
 	) {
 	}
 
@@ -43,7 +45,9 @@ class SelfTest {
 			$add('storage', 'ok', 'Local data directory');
 		}
 
-		$encryption = $this->appConfig->getValueString('core', 'encryption_enabled', 'no') === 'yes';
+		// Nextcloud's own answer: the setting is a string up to Nextcloud 31
+		// and a typed boolean later, and reading it with the wrong type throws.
+		$encryption = $this->encryption->isEnabled();
 		$add('encryption', $encryption ? 'error' : 'ok', $encryption
 			? 'Server-side encryption is enabled; nctier does not support it.'
 			: 'Server-side encryption is disabled');
