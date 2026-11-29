@@ -29,7 +29,7 @@ mkdir -p "$out"
 git archive --format=tar --prefix=nctier/ "$ref" \
 	appinfo css img js l10n lib templates \
 	tools/nctier-restore.py \
-	CHANGELOG.md LICENSE README.md docs/design.md \
+	CHANGELOG.md LICENSE README.md SECURITY.md docs \
 	| gzip -9 -n > "$out/$name"
 
 # The archive must hold the app, and nothing from development.
