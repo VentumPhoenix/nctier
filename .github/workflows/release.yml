@@ -32,7 +32,7 @@ jobs:
       APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
       APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check the tag against appinfo/info.xml
         id: version
