@@ -145,6 +145,10 @@ kept; this is tested.
   the log next to the error shown on the admin page.
 - A tiering run failed with an exception when the store marker did not
   match or the store was read-only. It now reports why it did not run.
+- A file larger than the most a run may upload (50 GiB by default), such as
+  a disk image, ended every tiering run when it came up, so the files after
+  it were never moved. Such a file now goes on its own, at the start of a
+  run.
 
 ### Testing
 

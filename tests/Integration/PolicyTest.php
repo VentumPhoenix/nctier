@@ -178,6 +178,26 @@ final class PolicyTest extends IntegrationTestCase {
 		self::assertSame(1, $runner->runUploads(new RunOptions(false, true))->counts[Outcome::DONE] ?? 0, 'All four are uploaded now');
 	}
 
+	/**
+	 * A file larger than the whole budget of a run is uploaded on its own,
+	 * at the start of a run: it never blocks the files after it.
+	 */
+	public function testAFileLargerThanTheBudgetOfARunDoesNotBlockTheOthers(): void {
+		$uid = $this->createUser();
+		$big = $this->writeFile($uid, 'big.jpg', self::randomContent(1_300_000));
+		$small = $this->writeFile($uid, 'small.jpg', self::randomContent(200_000));
+		$this->age($big);
+		$this->age($small);
+		$this->settings->set('max_mib_per_run', '1');
+		$runner = Server::get(TieringRunner::class);
+		$index = Server::get(FileIndex::class);
+
+		self::assertSame(1, $runner->runUploads(new RunOptions(false, true, $uid))->counts[Outcome::DONE] ?? 0, 'One file per run');
+		self::assertNotNull($index->get($big->getId()), 'The big file, on its own');
+		self::assertSame(1, $runner->runUploads(new RunOptions(false, true, $uid))->counts[Outcome::DONE] ?? 0);
+		self::assertNotNull($index->get($small->getId()), 'Then the small one');
+	}
+
 	public function testMinimumSizeIsNeverBelow64KiB(): void {
 		$this->settings->set('min_size_kib', '1');
 		self::assertSame(65536, $this->settings->minSizeBytes());

@@ -474,7 +474,8 @@ is offline.
   number of files and bytes, and the largest files. New installations start
   `off`.
 - Time window (default 01:00–07:00), upload and download bandwidth limits,
-  maximum bytes per run.
+  maximum bytes per run. A file larger than that goes on its own at the
+  start of a run, so it never blocks the files after it.
 - Recall on access (default on), cache budget (default 20 GiB), cache TTL
   (default 30 days), minimum free local space (default 10 GiB).
 

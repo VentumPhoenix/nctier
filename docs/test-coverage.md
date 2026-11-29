@@ -248,6 +248,7 @@ Fix them along with the tests.
 | Time window, including one across midnight, in the configured time zone | covered | `TimeWindowTest`, `PolicyTest::testTieringOnlyRunsInsideTheTimeWindow` | |
 | Upload and download bandwidth limits applied to real transfers | covered | `UploadTest::testBandwidthLimitsAreHonoured` | |
 | Maximum bytes per run; `--max-files`, `--max-bytes`, `--user` | covered | `PolicyTest::testLimitsPerRun` | |
+| A file larger than the maximum per run goes on its own and does not block the files after it | covered | `PolicyTest::testAFileLargerThanTheBudgetOfARunDoesNotBlockTheOthers` | |
 | Self-test refuses tiering with server-side encryption | covered | `EnvironmentChecksTest::testServerSideEncryptionIsRefused`, `testTieringStopsWhileServerSideEncryptionIsEnabled` | |
 | Self-test refuses tiering without sparse-file support | covered | `EnvironmentChecksTest::testFileSystemWithoutSparseFilesIsRefused` (mocked allocation) | |
 | Self-test refuses object storage as primary storage | covered | `EnvironmentChecksTest::testObjectStorageAsPrimaryStorageIsRefused` (mocked configuration) | |

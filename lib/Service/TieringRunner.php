@@ -85,7 +85,9 @@ class TieringRunner {
 						if ($options->maxFiles !== null && $processed >= $options->maxFiles) {
 							return $report;
 						}
-						if (!$dryRun && $report->bytes + $candidate['size'] > $maxBytes) {
+						// A file larger than the whole budget goes on its own, at
+						// the start of a run, so that it never blocks the others.
+						if (!$dryRun && $report->bytes > 0 && $report->bytes + $candidate['size'] > $maxBytes) {
 							$options->say('Byte budget for this run reached.');
 							return $report;
 						}
