@@ -1,6 +1,6 @@
 # nctier — Design
 
-Status: design baseline for version 0.1 (targets Nextcloud 31).
+Status: design baseline for version 0.1 (targets Nextcloud 31 to 35).
 This document is the reference for how nctier works and why. Code that
 contradicts it is a bug in one of the two.
 
@@ -52,7 +52,7 @@ design decision below is checked against these rules.
 ## 3. Architecture overview
 
 ```
-                 Nextcloud 31 (PHP)                               NAS (TrueNAS, …)
+                 Nextcloud 31–35 (PHP)                            NAS (TrueNAS, …)
  ┌──────────────────────────────────────────────────────┐        ┌──────────────────┐
  │ WebDAV / Web UI / apps / occ / cron                  │        │ <root>/          │
  │        │                                             │        │   nctier.json    │
@@ -102,7 +102,7 @@ taking shares, tags, comments, favourites and version history with them.
 A placeholder is a real file with the original size and mtime. Nextcloud's
 scanner compares size and storage mtime; both are unchanged, so it keeps the
 file id and reuses the ETag (verified against `OC\Files\Cache\Scanner` in
-31.0.14). Sync clients see no change.
+31.0.14, and by the integration tests up to 35). Sync clients see no change.
 
 ### 4.2 Format (version 1)
 
@@ -304,7 +304,7 @@ because the placeholder already has the right size and mtime.
 | `copyFromStorage` (as target) | when the source is Local-backed: same as `copy`, resolving the source's physical path the way `Local::copyFromStorage` does; otherwise pass-through (a stream copy that reads through the source wrapper) |
 | `rename`, `moveFromStorage`, `unlink`, `rmdir`, `touch`, `writeStream`, `file_put_contents` | pass-through. A rename moves the placeholder and its header together |
 
-### 6.3 Paths that bypass wrappers (verified in Nextcloud 31.0.14)
+### 6.3 Paths that bypass wrappers (verified in Nextcloud 31.0.14; the integration tests cover them up to 35)
 
 | Path | What happens | Why it is safe |
 |---|---|---|
@@ -858,9 +858,11 @@ Data safety is only as good as its tests. Four layers:
 
 1. **Unit tests** (PHPUnit, no Nextcloud): placeholder codec and HMAC, stream
    wrappers (seek, ranges, hash hold-back), GC rules, the time window, the
-   local-directory store. PHP 8.1–8.4. The policy as a whole (modes,
+   local-directory store. PHP 8.1–8.5. The policy as a whole (modes,
    exclusions, limits, ages) is tested against a real instance.
-2. **Integration tests** (PHPUnit inside a real Nextcloud 31 container): every
+2. **Integration tests** (PHPUnit inside a real Nextcloud container: 31 with
+   MariaDB, PostgreSQL, SQLite and without Redis, 32 to 35 with MariaDB, and
+   the development branch as an early warning that may fail): every
    row of §6.2 and §6.3 against real storages — versions, trash, shares,
    rename/copy/move, `files:scan`, DAV size checks — using a local-directory
    store.
@@ -872,7 +874,7 @@ Data safety is only as good as its tests. Four layers:
    exactly the critical moment: a reader holding the file open, a writer
    that ignores locks, a client uploading over WebDAV, a copy made while
    garbage collection trashes the object.
-4. **End-to-end tests over HTTP** (Docker Compose: Nextcloud 31, MariaDB,
+4. **End-to-end tests over HTTP** (Docker Compose: Nextcloud 31 to 35, MariaDB,
    Redis, RustFS as the S3 server, two SFTP servers — one with shell access,
    one SFTP-only). The tests talk to the container's web server the way sync
    clients and browsers do: WebDAV `PROPFIND` (ETag, size, mtime, file id of

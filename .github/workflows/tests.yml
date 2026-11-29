@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ["8.1", "8.2", "8.3", "8.4"]
+        php: ["8.1", "8.2", "8.3", "8.4", "8.5"]
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -51,6 +51,20 @@ jobs:
           python-version: "3.x"
       - name: Test tools/nctier-restore.py
         run: python3 tools/test_nctier_restore.py -v
+
+  frontend:
+    name: Files app script matches its source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Build js/nctier-files.js from src/
+        run: npm ci --no-audit --no-fund && npm run build
+      - name: The committed bundle is the one the source builds
+        run: git diff --exit-code -- js/
 
   integration:
     name: Integration (Nextcloud 31, ${{ matrix.variant.name }}, SFTP, S3)
@@ -87,3 +101,98 @@ jobs:
           cd dev
           docker compose exec -T nextcloud tail -n 200 /var/www/html/data/nextcloud.log || true
           docker compose logs --tail 100 nextcloud || true
+
+  releases:
+    name: Integration (Nextcloud ${{ matrix.version }}, MariaDB, SFTP, S3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # The newer releases appinfo/info.xml names; Nextcloud 31 runs above
+        # with every database.
+        version: ["32", "33", "34", "35"]
+    env:
+      NEXTCLOUD_IMAGE: nextcloud:${{ matrix.version }}-apache
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          coverage: none
+          tools: composer:v2
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress
+      - name: Start Nextcloud and test servers
+        run: dev/setup.sh
+      - name: Integration tests
+        run: dev/test-integration.sh
+      - name: Nextcloud log on failure
+        if: failure()
+        run: |
+          cd dev
+          docker compose exec -T nextcloud tail -n 200 /var/www/html/data/nextcloud.log || true
+
+  e2e:
+    name: Browser (Files app and admin page, Nextcloud ${{ matrix.version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["31", "35"]
+    env:
+      NEXTCLOUD_IMAGE: nextcloud:${{ matrix.version }}-apache
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          coverage: none
+          tools: composer:v2
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress
+      - name: Start Nextcloud and test servers
+        run: dev/setup.sh
+      - name: Browser tests
+        run: dev/test-e2e.sh
+      - name: Screenshots and traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results-nextcloud-${{ matrix.version }}
+          path: tests/e2e/results/
+          if-no-files-found: ignore
+
+  # Nextcloud's development branch (daily build): shows early what the next
+  # release breaks, without failing the build.
+  nextcloud-master:
+    name: Early warning (Nextcloud master)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.master.yml
+      NCTIER_OPTIONAL_GROUPFOLDERS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          coverage: none
+          tools: composer:v2
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress
+      - name: Start Nextcloud and test servers
+        run: dev/setup.sh
+      - name: Integration tests
+        run: dev/test-integration.sh
+      - name: Browser tests
+        if: success() || failure()
+        run: dev/test-e2e.sh
+      - name: Nextcloud log on failure
+        if: failure()
+        run: |
+          cd dev
+          docker compose exec -T nextcloud php occ status || true
+          docker compose exec -T nextcloud tail -n 200 /var/www/html/data/nextcloud.log || true

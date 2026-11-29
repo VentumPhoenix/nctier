@@ -25,6 +25,13 @@ versions with a suffix such as `-beta.1` are pre-releases.
   whether it is hot or cold, says why a file is not moved (its type, its
   size), keeps it local and brings a cold file back.
 - German translation, informal (de) and formal (de_DE).
+- Support for Nextcloud 32 to 35. The SFTP store works with phpseclib 3,
+  which these releases bundle instead of phpseclib 2; the Files app
+  integration also registers with version 4 of `@nextcloud/files` (Nextcloud
+  33 and later), whose sidebar tabs are web components; the self-test asks
+  Nextcloud whether server-side encryption is on, as its setting became a
+  typed value. CI runs the whole suite against every release and, as an
+  early warning, against Nextcloud's development branch.
 - When an SFTP server closes connections right away, the error now
   mentions OpenSSH's PerSourcePenalties (on by default since OpenSSH 9.8),
   which refuses connections for a while after failed logins.

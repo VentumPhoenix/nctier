@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 220 scenarios below, 216 are covered, none is partial and 4 are
+Of the 223 scenarios below, 220 are covered, none is partial and 3 are
 missing; none of the open ones is P1. The §14 table only refers back to
 rows elsewhere and is not counted.
 
@@ -87,6 +87,24 @@ Fix them along with the tests.
     Closing it released the sweeping process's own SQLite locks, and the
     database got corrupted by concurrent web requests. Files at the top of
     the data directory are no longer opened.
+12. **Resolved.** The file list reads the state of a file from the index,
+    which only nctier's own operations and the sweep updated. A copy of a
+    cold file showed as hot until tiering found it, possibly for months; an
+    overwritten cold file showed as cold until the next sweep. The index now
+    follows copies, writes and restored versions at once.
+13. **Resolved.** A ZIP download of a folder with cold files while the NAS
+    was offline sent HTTP 200 and a broken ZIP file. It is refused with 503
+    before it starts now.
+14. **Resolved.** nctier was built and tested for Nextcloud 31 only, while
+    32 to 35 had been released. Running the suite against 35 found that the
+    SFTP store did not load (phpseclib 3 replaced phpseclib 2), that the Files
+    app showed no marks and no tab (`@nextcloud/files` 4 from Nextcloud 33
+    on), and that the self-test would throw once an administrator had
+    switched server-side encryption (the setting became a typed value). In
+    the tests it found a logout that left a user with an empty id, an
+    internal API with new arguments, app config that the web server caches
+    for three seconds, and OpenSSH's PerSourcePenalties blocking the test
+    container. All are fixed, and CI tests every release from 31 to 35.
 
 ---
 
@@ -119,6 +137,7 @@ Fix them along with the tests.
 | Unreachable server is reported as unavailable | covered | `StoreContractTest::testUnreachableServersAreUnavailable` | |
 | Wrong credentials (SFTP password or key, S3 secret) give a clear error and are not treated as "offline" | covered | `StoreContractTest::testWrongCredentialsAreNotMistakenForAnOfflineNas` | |
 | SFTP connection drops in the middle of an upload (no object left) or a read (fails short, not taken for damage, next read works) | covered | `StoreContractTest::testSftpConnectionDropInTheMiddleOfATransfer` (dropping TCP proxy) | |
+| SFTP with phpseclib 2 (Nextcloud 31) and phpseclib 3 (later), which throws where version 2 returned false: the whole contract, drops and wrong credentials behave the same | covered | `StoreContractTest`, `RemoteStorePipelineTest` on Nextcloud 31 and 35 | |
 | S3 with TLS verification on: an untrusted certificate is refused as a configuration error, a CA imported into Nextcloud is honoured, verification can be switched off | covered | `StoreContractTest::testS3OverHttpsUsesNextcloudsTrustedCertificates` (Caddy with its own CA in front of RustFS) | |
 | SFTP verification setting forced to remote hash or read-back | covered | `StoreContractTest::testSftpVerificationModeCanBeForced` | |
 | Foreign instance's marker refused | covered | `AdministrationTest::testStoreMarkerOfAnotherInstanceIsRefused` | |
@@ -253,7 +272,7 @@ Fix them along with the tests.
 | Only users who may change a file keep it local; other users' files are not even visible; administrators can switch it off | covered | `KeepLocalTest::testOnlyUsersWhoMayChangeAFileKeepItLocal` | |
 | Pins of deleted files are removed | covered | `KeepLocalTest::testPinsOfDeletedFilesAreForgotten` | |
 | The Files app loads the script | covered | `KeepLocalTest::testTheFilesAppLoadsTheColdStorageScript` | |
-| In a browser: the file list marks cold files and files kept local; the sidebar tab shows the state, keeps a cold file local, and says why a file is not moved | covered | `tests/e2e/ui.spec.mjs` (`dev/test-e2e.sh`) | |
+| In a browser: the file list marks cold files and files kept local; the sidebar tab shows the state, keeps a cold file local, and says why a file is not moved | covered | `tests/e2e/ui.spec.mjs` (`dev/test-e2e.sh`), on Nextcloud 31 and 35 | |
 
 ## §9 References and garbage collection
 
@@ -356,7 +375,7 @@ Fix them along with the tests.
 | `testStore`, `hostKey`, `keyPair`, `initStore`, `dryRun` endpoints | covered | `AdministrationTest::testStoreEndpointsOfTheAdminPage` | |
 | A non-admin user gets 403 from every endpoint, nothing changes, and without a login nothing is answered | covered | `WebDavTest::testAdminApiIsForAdministratorsOnly` | |
 | Store credentials are stored encrypted, not in plain text | covered | `AdministrationTest::testStoreCredentialsAreEncryptedInTheDatabase` | |
-| Admin page in a browser: simple and advanced view, file types by category, saving, the connection test, the dry run | covered | `tests/e2e/ui.spec.mjs` (`dev/test-e2e.sh`) | |
+| Admin page in a browser: simple and advanced view, file types by category, saving, the connection test, the dry run | covered | `tests/e2e/ui.spec.mjs` (`dev/test-e2e.sh`), on Nextcloud 31 and 35 | |
 | Admin page in a browser: the NAS connection form, host key detection, key pair, store initialisation | missing | the endpoints behind them are tested; the form is in "Manual checks" | P3 |
 
 ## §13 Nextcloud features
@@ -409,8 +428,10 @@ Each row of the design's failure table, and where it is covered above.
 | Many files: pagination, sweep duration and memory | covered | `PolicyTest::testMoreCandidatesThanFitOnOnePage`, `SweepCompletenessTest::testSweepOverThousandsOfPlaceholdersStaysSmall` (5000 sparse placeholders) | |
 | Special file names: Unicode, spaces, quotes, very long names, through tier, copy, read, recall and sweep | covered | `LifecycleTest::testUnusualFileNamesGoThroughTheWholeLifecycle` | |
 | PostgreSQL and SQLite as database | covered | the whole integration suite in CI (`dev/docker-compose.postgres.yml`, `dev/docker-compose.sqlite.yml`) | |
+| Nextcloud 32, 33, 34 and 35: the whole integration suite; the browser tests on 31 and 35 (the Files app changed in 33) | covered | CI jobs `releases` and `e2e` (`NEXTCLOUD_IMAGE=nextcloud:<version>-apache`) | |
+| Nextcloud's development branch, as an early warning | covered | CI job `nextcloud-master` (`dev/docker-compose.master.yml`), allowed to fail | |
 | Without Redis (APCu only): database locking; the web server's breaker closes with the admin page's connection test | covered | the whole integration suite in CI (`dev/docker-compose.no-redis.yml`) | |
-| Integration tests on PHP other than 8.3 | missing | the official Nextcloud 31 image has PHP 8.3 only; unit tests run on 8.1–8.4 | P3 |
+| Integration tests on PHP other than 8.3 | covered | the whole suite on Nextcloud 35, whose image runs PHP 8.5; unit tests run on 8.1–8.5 | |
 | Upgrade from one nctier version to the next (migrations, settings kept) | missing | needs a second release first | P2 |
 
 ## Manual checks before real use

@@ -8,9 +8,9 @@ Nextcloud, its apps and every sync client keep seeing each file exactly where
 it was: same name, size, modification time, file id, ETag and shares. Opening
 a cold file streams it from the NAS and keeps a local copy for a while.
 
-> **⚠️ Beta (0.1.0-beta.1).** nctier is tested extensively against a real
-> Nextcloud 31 (WebDAV, shares, versions, trash bin, crashes, NAS outages and a
-> randomised model test), but it is new. Use it only with data that has an
+> **⚠️ Beta (0.1.0-beta.1).** nctier is tested extensively against real
+> Nextcloud 31 to 35 instances (WebDAV, shares, versions, trash bin, crashes,
+> NAS outages and a randomised model test), but it is new. Use it only with data that has an
 > independent backup, and keep snapshots of the NAS dataset.
 
 ## Why
@@ -58,9 +58,9 @@ Losing or corrupting data is the one thing nctier must never do:
 
 ## Requirements
 
-- Nextcloud 31 with a local data directory (not object storage as primary
-  storage), on Linux with a file system that supports sparse files (ext4, XFS,
-  Btrfs, ZFS)
+- Nextcloud 31 to 35 with a local data directory (not object storage as
+  primary storage), on Linux with a file system that supports sparse files
+  (ext4, XFS, Btrfs, ZFS)
 - server-side encryption disabled
 - background jobs via system cron
 - a NAS reachable from the server (for example through WireGuard, Tailscale or

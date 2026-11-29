@@ -38,7 +38,7 @@ Update nctier before updating Nextcloud: while the app is disabled, cold files c
 	<dependencies>
 		<php min-version="8.1"/>
 		<lib>openssl</lib>
-		<nextcloud min-version="31" max-version="31"/>
+		<nextcloud min-version="31" max-version="35"/>
 	</dependencies>
 	<background-jobs>
 		<job>OCA\NcTier\BackgroundJob\TierJob</job>
