@@ -159,6 +159,7 @@ class AdminController extends Controller {
 	public function saveSettings(array $settings): JSONResponse {
 		$errors = [];
 		foreach ($settings as $key => $value) {
+			$settings[$key] = $value = self::normalized((string)$key, (string)$value);
 			$pattern = self::SETTINGS[$key] ?? null;
 			if ($pattern === null) {
 				$errors[] = 'Unknown setting ' . $key;
@@ -175,9 +176,36 @@ class AdminController extends Controller {
 			return new JSONResponse(['errors' => $errors], Http::STATUS_BAD_REQUEST);
 		}
 		foreach ($settings as $key => $value) {
-			$this->settings->set($key, trim((string)$value));
+			$this->settings->set($key, $value);
 		}
 		return new JSONResponse(['saved' => true]);
+	}
+
+	/**
+	 * File types may come as a JSON array, the other way they can be stored
+	 * (occ): they are saved as the list the page shows. Other lists stay as
+	 * they are, as a path may contain a comma.
+	 */
+	private static function normalized(string $key, string $value): string {
+		$value = trim($value);
+		if ($key !== 'mimetypes' || !str_starts_with($value, '[')) {
+			return $value;
+		}
+		$decoded = json_decode($value, true);
+		if (!is_array($decoded) || !array_is_list($decoded)) {
+			return $value;
+		}
+		$patterns = [];
+		foreach ($decoded as $pattern) {
+			if (!is_string($pattern)) {
+				// Refused by the validation, as it starts with "[".
+				return $value;
+			}
+			if (trim($pattern) !== '') {
+				$patterns[] = trim($pattern);
+			}
+		}
+		return implode(', ', $patterns);
 	}
 
 	/**

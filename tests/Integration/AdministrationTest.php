@@ -164,6 +164,14 @@ final class AdministrationTest extends IntegrationTestCase {
 		self::assertSame(200, $controller->saveSettings(['min_age_days' => '45', 'window_start' => '02:00'])->getStatus());
 		self::assertSame(45, $this->settings->minAgeDays());
 		$this->settings->set('min_age_days', '1');
+		// File types as a JSON array, as occ can store them, are saved as the
+		// list the page shows; anything else in such an array is refused.
+		self::assertSame(200, $controller->saveSettings(['mimetypes' => '["image/*", " *.iso "]'])->getStatus());
+		self::assertSame('image/*, *.iso', $this->settings->get('mimetypes', ''));
+		self::assertSame(['image/*', '*.iso'], $this->settings->mimeTypes());
+		self::assertSame(400, $controller->saveSettings(['mimetypes' => '["image/*", 3]'])->getStatus());
+		self::assertSame(400, $controller->saveSettings(['mimetypes' => '{"a": "image/*"}'])->getStatus());
+		self::assertSame('image/*, *.iso', $this->settings->get('mimetypes', ''));
 
 		// Secrets are kept when the form sends them empty, and never returned.
 		$this->stores->saveConfig(new StoreConfig('sftp', ['host' => 'nas', 'user' => 'u', 'password' => 'secret-1', 'hostKey' => 'SHA256:x']));
