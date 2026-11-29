@@ -8,6 +8,11 @@
 #   dev/setup.sh            start everything and install the app
 #   dev/occ <args>          run occ inside the container
 #   dev/test-integration.sh run the integration test suite
+#
+# Another Nextcloud release, next to this one (own volumes, own port):
+#
+#   NEXTCLOUD_IMAGE=nextcloud:35-apache COMPOSE_PROJECT_NAME=nctier-nc35 \
+#   NEXTCLOUD_PORT=8081 dev/setup.sh
 
 name: nctier-dev
 
@@ -45,7 +50,7 @@ services:
     restart: "no"
 
   nextcloud:
-    image: nextcloud:31-apache
+    image: ${NEXTCLOUD_IMAGE:-nextcloud:31-apache}
     restart: unless-stopped
     depends_on:
       prepare:
@@ -55,7 +60,7 @@ services:
       redis:
         condition: service_started
     ports:
-      - "127.0.0.1:8080:80"
+      - "127.0.0.1:${NEXTCLOUD_PORT:-8080}:80"
     environment:
       MYSQL_HOST: db
       MYSQL_DATABASE: nextcloud

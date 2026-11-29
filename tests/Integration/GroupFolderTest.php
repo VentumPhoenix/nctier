@@ -11,6 +11,7 @@ namespace OCA\NcTier\Tests\Integration;
 
 use OCA\NcTier\Command\Recall;
 use OCA\NcTier\Storage\TieringWrapper;
+use OCP\App\IAppManager;
 use OCP\Files\File;
 use OCP\IGroupManager;
 use OCP\IUserManager;
@@ -27,6 +28,15 @@ final class GroupFolderTest extends IntegrationTestCase {
 	private ?string $folderId = null;
 
 	protected function setUp(): void {
+		$apps = Server::get(IAppManager::class);
+		// isInstalled() means "enabled" and is deprecated after Nextcloud 31.
+		$enabled = method_exists($apps, 'isEnabledForAnyone') ? $apps->isEnabledForAnyone('groupfolders') : $apps->isInstalled('groupfolders');
+		if (!$enabled) {
+			if (getenv('NCTIER_OPTIONAL_GROUPFOLDERS') === '1') {
+				self::markTestSkipped('Group folders are not available for this Nextcloud release');
+			}
+			self::fail('The groupfolders app is not enabled (dev/setup.sh installs it)');
+		}
 		parent::setUp();
 		\OC_App::loadApp('groupfolders');
 		$this->settings->set('gc_retention_days', '0');

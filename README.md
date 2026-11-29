@@ -178,6 +178,15 @@ export COMPOSE_PATH_SEPARATOR=: COMPOSE_FILE=docker-compose.yml:docker-compose.p
 dev/setup.sh && dev/test-integration.sh    # or .sqlite.yml, .no-redis.yml
 ```
 
+Another Nextcloud release runs next to the default one, with its own
+volumes and port; `docker-compose.master.yml` builds Nextcloud's
+development branch from the daily build:
+
+```bash
+export NEXTCLOUD_IMAGE=nextcloud:35-apache COMPOSE_PROJECT_NAME=nctier-nc35 NEXTCLOUD_PORT=8081
+dev/setup.sh && dev/test-integration.sh && dev/test-e2e.sh
+```
+
 [docs/test-coverage.md](docs/test-coverage.md) lists every behaviour of the
 design with the test that covers it.
 

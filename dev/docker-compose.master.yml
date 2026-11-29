@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 VentumPhoenix
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Variant: Nextcloud's development branch (master, daily build) instead of a
+# release, to see early what the next release breaks. Group folders may not
+# exist for it yet, so they are optional here.
+#
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.master.yml \
+#   COMPOSE_PROJECT_NAME=nctier-master NEXTCLOUD_PORT=8081 \
+#   NCTIER_OPTIONAL_GROUPFOLDERS=1 dev/setup.sh
+
+services:
+  nextcloud:
+    image: nctier-dev/nextcloud:master
+    build:
+      context: ./nextcloud-master
+      pull: true

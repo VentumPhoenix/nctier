@@ -36,13 +36,22 @@ for _ in $(seq 1 60); do
 	sleep 2
 done
 
+# The tests make OpenSSH penalise the Nextcloud container (sftp-no-penalties.sh).
+docker compose exec -T sftp-shell sh -s /config/sshd/sshd_config 'pkill -HUP -x sshd.pam' < sftp-no-penalties.sh
+docker compose exec -T sftp-jail sh -s /etc/ssh/sshd_config 'kill -HUP 1' < sftp-no-penalties.sh
+
 # Test settings live in their own config file (Nextcloud merges
 # config/*.config.php). Adding a file cannot race with the entrypoint's
 # rewrites of config.php.
 docker compose cp nctier-dev.config.php nextcloud:/var/www/html/config/nctier-dev.config.php
 docker compose exec -T nextcloud chown www-data:www-data /var/www/html/config/nctier-dev.config.php
 
-occ app:enable nctier
+# appinfo/info.xml names the Nextcloud releases nctier is tested with; the
+# early-warning runs against newer ones enable it all the same.
+if ! occ app:enable nctier; then
+	echo "nctier does not declare support for this Nextcloud release; enabling it anyway for testing"
+	occ app:enable --force nctier
+fi
 # Trust the CA of the HTTPS front of the S3 server (Caddy creates it at start).
 for _ in $(seq 1 30); do
 	if docker compose exec -T s3-tls test -f /data/caddy/pki/authorities/local/root.crt; then
@@ -54,8 +63,15 @@ docker compose exec -T s3-tls cat /data/caddy/pki/authorities/local/root.crt | d
 occ security:certificates:import /tmp/s3-tls-root.crt
 # Local external storages are wrapped and swept too; the tests mount some.
 occ app:enable files_external
-# Group folders: cold files moved or copied into one must keep working.
-occ app:install groupfolders || occ app:enable groupfolders
+# Group folders: cold files moved or copied into one must keep working. For a
+# development release of Nextcloud the app may not exist yet.
+if ! { occ app:install groupfolders || occ app:enable groupfolders; }; then
+	if [ "${NCTIER_OPTIONAL_GROUPFOLDERS:-0}" != 1 ]; then
+		echo "Group folders could not be installed" >&2
+		exit 1
+	fi
+	echo "Group folders are not available; their tests will be skipped"
+fi
 # Circles fails on full file-system setups for users created by the tests.
 occ app:disable circles || true
 occ background:cron
@@ -63,4 +79,4 @@ occ config:system:get nctier.testing
 occ status
 
 echo
-echo "Nextcloud: http://localhost:8080 (admin / admin)"
+echo "Nextcloud: http://localhost:${NEXTCLOUD_PORT:-8080} (admin / admin)"
