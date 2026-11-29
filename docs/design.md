@@ -753,16 +753,17 @@ NAS dataset is part of the backup scope.
 
 `occ nctier:recall --all` prepares the removal:
 
-1. It walks every user's home directory and finds every placeholder, also in
-   the trash bin and in versions. The index is not enough: it does not know
-   copies, trash bin items or versions (P3).
-2. It refuses to start unless all of them fit on the local disk with the
-   minimum free space to spare.
+1. It finds every placeholder wherever the sweep looks for one: in every
+   user's home directory, also in the trash bin and in versions, in group
+   folders, and in external storages of type Local. The index is not enough:
+   it does not know copies, trash bin items or versions (P3).
+2. It refuses to start unless they all fit, each on the disk it comes back
+   to, with the minimum free space to spare.
 3. It switches tiering off, so that nothing goes cold again, and brings
    every file back with the usual checks.
 4. It runs a sweep over every location where placeholders can exist, and
    reports success only if the sweep is complete and found none. Anything
-   left, such as a placeholder moved into a group folder, is listed by path.
+   left, such as a file whose object cannot be read, is listed by path.
 
 Only then can the app be disabled safely. If the app is disabled while
 placeholders exist, no data is lost, but cold files cannot be opened (they
@@ -834,7 +835,7 @@ Settings live in app config. Store credentials are encrypted with Nextcloud's
 | Antivirus | files are scanned on upload while hot |
 | Server-side encryption | not supported, tiering refuses to start. Disable tiering and recall everything before enabling encryption. Switched on anyway, nothing is lost: cold files stay readable and copyable, tiering stops, and `occ nctier:recall --all` brings everything back, versions included. Nextcloud then flags old versions of files written before as encrypted, which they are not, so it cannot read them, cold or not; their content stays intact on disk |
 | End-to-end encryption | works: encrypted files are opaque blobs, excluded by default MIME filter |
-| Group folders | served correctly; not a tiering source in 0.1. A cold file moved into a group folder stays a sparse placeholder. A copy into one is made by the group folder's own wrappers (quota, ACL), which nctier must not bypass: it is a valid placeholder written byte for byte, so it uses its full size on disk. `recall --all` lists placeholders in group folders, which have to be moved into a home folder before the app is removed |
+| Group folders | served correctly; not a tiering source in 0.1. A cold file moved into a group folder stays a sparse placeholder. A copy into one is made by the group folder's own wrappers (quota, ACL), which nctier must not bypass: it is a valid placeholder written byte for byte, so it uses its full size on disk. `recall --all` brings them back too |
 | External storages (non-Local) | not touched |
 | Object storage as primary | not supported |
 

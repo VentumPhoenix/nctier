@@ -74,10 +74,15 @@ final class GroupFolderTest extends IntegrationTestCase {
 		}
 		self::assertSame($content, $this->file($uid, $this->mountPoint . '/a.jpg')->getContent());
 
-		// It cannot be brought back by recall --all, and says so.
+		// recall --all brings it back too, before the app is removed.
 		$tester = new CommandTester(Server::get(Recall::class));
-		self::assertSame(1, $tester->execute(['--all' => true]));
-		self::assertStringContainsString('1 cold files are left', $tester->getDisplay());
+		self::assertSame(0, $tester->execute(['--all' => true]), $tester->getDisplay());
+		self::assertStringContainsString('can now be disabled', $tester->getDisplay());
+		$back = $this->file($uid, $this->mountPoint . '/a.jpg');
+		$physical = $this->physicalPathInGroupFolder($back);
+		self::assertNull(Server::get(\OCA\NcTier\Service\PlaceholderProvider::class)->files()->readFromPath($physical), 'Brought back in the group folder');
+		self::assertTrue($content === file_get_contents($physical), 'Its content is back on disk');
+		self::assertSame($content, $back->getContent());
 	}
 
 	/**

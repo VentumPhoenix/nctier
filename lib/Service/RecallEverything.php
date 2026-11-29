@@ -9,27 +9,38 @@ declare(strict_types=1);
 
 namespace OCA\NcTier\Service;
 
+use OC\Files\Storage\Local;
 use OCA\NcTier\Placeholder\InvalidPlaceholderException;
 use OCA\NcTier\Placeholder\PlaceholderFile;
 use OCA\NcTier\Placeholder\PlaceholderFormat;
 use OCA\NcTier\Storage\TieringWrapper;
 use OCP\Files\IRootFolder;
+use OCP\IConfig;
+use OCP\IDBConnection;
 use OCP\IUser;
 use OCP\IUserManager;
 
 /**
- * Finds and brings back every cold file in users' home folders before the
- * app is removed (design §10.5).
+ * Finds and brings back every cold file before the app is removed (design
+ * §10.5), wherever the sweep would find one: in users' home folders, in
+ * group folders, and in storages of type Local outside the data directory
+ * (external storages).
  *
  * The placeholders on disk decide (P3), not the index: the index does not
  * know copies, trash bin items or versions. So this walks every home
- * directory, including `files_trashbin` and `files_versions`.
+ * directory, including `files_trashbin` and `files_versions`, and the
+ * other storages whole.
  */
 class RecallEverything {
+	/** Where the group folders app keeps its folders, in the data directory. */
+	private const GROUP_FOLDERS = '__groupfolders';
+
 	/** @var list<ColdFile> */
 	private array $found = [];
 	/** @var list<string> */
 	private array $damaged = [];
+	/** @var array<string, true> physical paths seen, as storages may overlap */
+	private array $seen = [];
 	/** @var array<string, TieringWrapper> */
 	private array $wrappers = [];
 
@@ -38,21 +49,42 @@ class RecallEverything {
 		private readonly RecallService $recall,
 		private readonly IUserManager $userManager,
 		private readonly IRootFolder $rootFolder,
+		private readonly TieringContext $tiering,
+		private readonly IConfig $config,
+		private readonly IDBConnection $db,
 	) {
 	}
 
 	/**
 	 * @return array{0: list<ColdFile>, 1: list<string>} cold files, and damaged placeholders that cannot be brought back
 	 */
-	public function findInHomes(): array {
+	public function findEverywhere(): array {
 		$this->found = [];
 		$this->damaged = [];
+		$this->seen = [];
 		$this->userManager->callForAllUsers(function (IUser $user): void {
 			$home = realpath($user->getHome());
 			if ($home !== false && is_dir($home)) {
-				$this->walk($user->getUID(), $home);
+				$this->walk($home, $home, $user->getUID(), null);
 			}
 		});
+
+		$dataDirectory = rtrim($this->config->getSystemValueString('datadirectory', \OC::$SERVERROOT . '/data'), '/');
+		$realDataDirectory = realpath($dataDirectory);
+		if ($realDataDirectory !== false && is_dir($realDataDirectory . '/' . self::GROUP_FOLDERS)) {
+			// Group folders live in the storage of the data directory itself.
+			$this->walk($realDataDirectory . '/' . self::GROUP_FOLDERS, $realDataDirectory, '', $dataDirectory);
+		}
+		foreach ($this->localStorageRoots() as $root) {
+			$real = realpath($root);
+			if ($real === false || !is_dir($real) || $realDataDirectory === false
+				|| $real === $realDataDirectory || str_starts_with($real . '/', $realDataDirectory . '/')) {
+				// Gone, or the data directory, whose homes and group folders
+				// are walked above.
+				continue;
+			}
+			$this->walk($real, $real, '', $root);
+		}
 		return [$this->found, $this->damaged];
 	}
 
@@ -64,9 +96,9 @@ class RecallEverything {
 	 */
 	public function recall(ColdFile $file): ?string {
 		try {
-			$wrapper = $this->homeWrapper($file->uid);
+			$wrapper = $file->storageRoot === null ? $this->homeWrapper($file->uid) : $this->storageWrapper($file->storageRoot);
 			if (realpath($wrapper->physicalPath($file->path)) !== $file->physicalPath) {
-				return 'the home storage of ' . $file->uid . ' does not lead to this file';
+				return 'its storage does not lead to this file';
 			}
 			$this->recall->recallInPlace($wrapper, $file->path, $file->placeholder, true);
 			return null;
@@ -75,8 +107,12 @@ class RecallEverything {
 		}
 	}
 
-	private function walk(string $uid, string $home): void {
-		$stack = [$home];
+	/**
+	 * @param string $base the directory that paths in the storage are relative to
+	 * @param ?string $storageRoot the storage's root as Nextcloud names it, null for a home
+	 */
+	private function walk(string $start, string $base, string $uid, ?string $storageRoot): void {
+		$stack = [$start];
 		while ($stack !== []) {
 			$dir = array_pop($stack);
 			foreach (scandir($dir) ?: [] as $name) {
@@ -90,13 +126,17 @@ class RecallEverything {
 				if (is_dir($path)) {
 					$stack[] = $path;
 				} elseif (is_file($path) && (int)@filesize($path) >= PlaceholderFormat::MIN_FILE_SIZE) {
-					$this->inspect($uid, $home, $path);
+					$this->inspect($path, $base, $uid, $storageRoot);
 				}
 			}
 		}
 	}
 
-	private function inspect(string $uid, string $home, string $path): void {
+	private function inspect(string $path, string $base, string $uid, ?string $storageRoot): void {
+		if (isset($this->seen[$path])) {
+			return;
+		}
+		$this->seen[$path] = true;
 		try {
 			$placeholder = $this->placeholders->files()->readFromPath($path);
 		} catch (InvalidPlaceholderException $e) {
@@ -104,19 +144,46 @@ class RecallEverything {
 			return;
 		}
 		if ($placeholder !== null) {
-			$this->found[] = new ColdFile($uid, substr($path, strlen($home) + 1), $path, $placeholder);
+			$this->found[] = new ColdFile($uid, substr($path, strlen($base) + 1), $path, $placeholder, $storageRoot);
 		}
 	}
 
 	private function homeWrapper(string $uid): TieringWrapper {
-		if (!isset($this->wrappers[$uid])) {
+		if (!isset($this->wrappers['home::' . $uid])) {
 			$storage = $this->rootFolder->getUserFolder($uid)->getStorage();
 			$wrapper = $storage->getInstanceOfStorage(TieringWrapper::class);
 			if (!$wrapper instanceof TieringWrapper) {
 				throw new \RuntimeException('The home storage of ' . $uid . ' is not wrapped by nctier');
 			}
-			$this->wrappers[$uid] = $wrapper;
+			$this->wrappers['home::' . $uid] = $wrapper;
 		}
-		return $this->wrappers[$uid];
+		return $this->wrappers['home::' . $uid];
+	}
+
+	/**
+	 * A storage of type Local on the same root has the same storage id as the
+	 * one Nextcloud mounts, so the same file cache and the same locks.
+	 */
+	private function storageWrapper(string $root): TieringWrapper {
+		return $this->wrappers['local::' . $root] ??= new TieringWrapper([
+			'storage' => new Local(['datadir' => $root]),
+			'nctier' => $this->tiering,
+		]);
+	}
+
+	/**
+	 * @return list<string> the roots of all storages of type Local
+	 */
+	private function localStorageRoots(): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id')->from('storages')
+			->where($qb->expr()->like('id', $qb->createNamedParameter('local::%')));
+		$result = $qb->executeQuery();
+		$roots = [];
+		while (($id = $result->fetchOne()) !== false) {
+			$roots[] = rtrim(substr((string)$id, strlen('local::')), '/');
+		}
+		$result->closeCursor();
+		return $roots;
 	}
 }

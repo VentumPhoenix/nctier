@@ -208,8 +208,9 @@ encryption was switched on, cold or not.
 ## 8. Removing nctier
 
 Run `occ nctier:recall --all` first. It switches tiering off, brings back
-every cold file, also in the trash bin and in versions, keeps the minimum
-free space, and tells you when nothing is left. Only then disable the app.
+every cold file, also in the trash bin, in versions, in group folders and in
+external storages of type Local, keeps the minimum free space, and tells you
+when nothing is left. Only then disable the app.
 The data on the NAS stays where it is; delete it there when you no longer
 need it.
 

@@ -365,7 +365,7 @@ Fix them along with the tests.
 | Restore tool run on the app's own store and manifest, end to end: cold files at their paths with mtime, changed files left out, copies and old versions under `_unlisted/` | covered | `DisasterRecoveryTest::testRestoreToolRebuildsColdFilesFromWhatTheAppWroteToTheNas` | |
 | Manifest on S3 and SFTP stores | covered | `RemoteStorePipelineTest::testPipeline` | |
 | `recall --all` brings every file back, including copies, trash bin and versions, switches tiering off, confirms with a sweep | covered | `RemovalTest::testRecallAllBringsBackEveryFileIncludingTrashBinAndVersions` | |
-| `recall --all` lists placeholders it cannot bring back (group folders, Local external storages) and does not report success | covered | `ExternalStorageTest::testRecallAllListsColdFilesItCannotBringBack` | |
+| `recall --all` brings back placeholders in external storages of type Local too | covered | `ExternalStorageTest::testRecallAllBringsBackColdFilesInExternalStorages` | |
 | App disabled with cold files: notice instead of content, listing unchanged, `files:scan` keeps everything | covered | `WebDavTest::testDisablingTheAppWithColdFilesLosesNothing` | |
 | App enabled again: cold files open again | covered | `WebDavTest::testDisablingTheAppWithColdFilesLosesNothing` | |
 
@@ -395,7 +395,7 @@ Fix them along with the tests.
 | Quota unchanged by tiering, and still enforced | covered | `WebDavTest::testQuotaIsUnchangedByTiering` | |
 | Chunked upload (WebDAV chunking v2) over a cold file; the old content stays a version | covered | `WebDavTest::testChunkedUploadOverAColdFile` | |
 | A share recipient writes to a shared cold file; the owner keeps the old content as a version | covered | `WebDavTest::testShareRecipientSavesASharedColdFile` | |
-| Group folders serve placeholders that were moved there; the sweep keeps their objects; `recall --all` lists them | covered | `GroupFolderTest::testColdFileMovedIntoAGroupFolderIsServedAndKeepsItsObject` | |
+| Group folders serve placeholders that were moved there; the sweep keeps their objects; `recall --all` brings them back | covered | `GroupFolderTest::testColdFileMovedIntoAGroupFolderIsServedAndKeepsItsObject` | |
 | Files flagged as encrypted (end-to-end, server-side left-overs) are never tiered | covered | `LifecycleTest::testFilesMarkedEncryptedAreNeverTiered` | |
 | Server-side encryption enabled after files went cold: tiering stops, also with `--force`, the problem is shown, tiering resumes once it is off | covered | `EnvironmentChecksTest::testTieringStopsWhileServerSideEncryptionIsEnabled` (encryption flag only) | |
 | ... and with the encryption app really enabled: cold files read, copy and keep their old content as a version; tiering stops; `recall --all` brings everything back, versions included. Old versions of files written before encryption cannot be read through Nextcloud, cold or not (Nextcloud flags them encrypted); their content stays intact | covered | `EncryptionTest` in an instance of its own (CI job `encryption`, Nextcloud 31 and 35) | |

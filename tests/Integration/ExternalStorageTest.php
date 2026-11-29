@@ -68,24 +68,26 @@ final class ExternalStorageTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * recall --all brings back the files in home folders; a placeholder
-	 * elsewhere is listed, and the app is not declared safe to disable.
+	 * recall --all brings back the files in home folders and in external
+	 * storages alike: the sweep that follows finds nothing left.
 	 */
-	public function testRecallAllListsColdFilesItCannotBringBack(): void {
+	public function testRecallAllBringsBackColdFilesInExternalStorages(): void {
 		$uid = $this->createUser();
 		$this->mountExternalStorage('/Shelf', $uid);
-		$this->coldFile($uid, 'a.jpg');
+		$this->coldFile($uid, 'a.jpg', $content = self::randomContent(300_000));
 		$this->loginAsUser($uid);
 		$this->file($uid, 'a.jpg')->copy($this->userFolder($uid)->getPath() . '/Shelf/a.jpg');
+		$this->logout();
+		self::assertNotNull(Server::get(PlaceholderProvider::class)->files()->readFromPath($this->externalDir . '/a.jpg'), 'A placeholder in the external storage');
 
 		$tester = new \Symfony\Component\Console\Tester\CommandTester(Server::get(\OCA\NcTier\Command\Recall::class));
 		$code = $tester->execute(['--all' => true]);
 
-		self::assertSame(1, $code);
-		self::assertStringContainsString('1 cold files are left', $tester->getDisplay());
-		self::assertStringContainsString($this->externalDir . '/a.jpg', $tester->getDisplay());
-		self::assertStringNotContainsString('can now be disabled', $tester->getDisplay());
+		self::assertSame(0, $code, $tester->getDisplay());
+		self::assertStringContainsString('can now be disabled', $tester->getDisplay());
 		$this->assertNotPlaceholder($this->file($uid, 'a.jpg'));
+		self::assertNull(Server::get(PlaceholderProvider::class)->files()->readFromPath($this->externalDir . '/a.jpg'));
+		self::assertTrue($content === file_get_contents($this->externalDir . '/a.jpg'), 'Its content is back in the external storage');
 	}
 
 	/**

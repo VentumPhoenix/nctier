@@ -90,10 +90,13 @@ kept; this is tested.
   tiering and garbage collection pause, administrators see the problem and
   `occ nctier:audit` names the affected files.
 - `occ nctier:recall --all` brought back only the files the index knew.
-  Copies, trash bin items and versions stayed cold, so after disabling the
-  app they could not be opened. It now walks every home folder, keeps the
-  minimum free space, switches tiering off, and confirms with a sweep that
-  no cold file is left before saying the app can be disabled.
+  Copies, trash bin items and versions stayed cold, and so did files moved
+  into group folders or copied to external storages, so after disabling the
+  app they could not be opened. It now looks wherever the sweep looks (home
+  folders, group folders, external storages of type Local), keeps the
+  minimum free space on every disk it writes to, switches tiering off, and
+  confirms with a sweep that no cold file is left before saying the app can
+  be disabled.
 - With "never delete" switched on, an object in the remote trash was no
   longer brought back when a placeholder for it reappeared, so that file
   stayed unreadable. Restoring now happens whatever stops deletions.
