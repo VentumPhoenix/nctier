@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-Of the 197 scenarios below, 193 are covered, none is partial and 4 are
+Of the 217 scenarios below, 213 are covered, none is partial and 4 are
 missing; none of the open ones is P1. The §14 table only refers back to
 rows elsewhere and is not counted.
 
@@ -40,9 +40,10 @@ where the surrounding feature is tested.
 These are not test gaps but mismatches between design and code or tests.
 Fix them along with the tests.
 
-1. **§6.3 claims the sweep re-sparsifies dense placeholders.** No code does
-   that; §16 lists it as future work. Dense placeholders stay valid but use
-   the full size on disk. Fix the design text (or implement it).
+1. **Resolved.** §6.3 claimed the sweep re-sparsifies dense placeholders.
+   No code does that. §6.3 now says that they stay valid and use their full
+   size on disk until recalled or deleted; re-sparsifying stays on the
+   roadmap (§16).
 2. **Resolved.** §7.3 step 2 said a corrupt download marks the object
    *suspect*, but `RecallService` only logged it. A complete read or
    download with the wrong hash now marks the object missing
@@ -231,6 +232,29 @@ Fix them along with the tests.
 | Self-test warnings: no system cron, file locking off, no distributed cache | covered | `EnvironmentChecksTest::testWeakerSetupsOnlyWarn` | |
 | `--force` skips mode and time window but never the safety checks | covered | `GarbageCollectionTest::testTieringPausesWhileObjectsAreMissing` | |
 
+## §8.5 What users see, and keeping files local
+
+| Scenario | Status | Test or gap | Prio |
+|---|---|---|---|
+| By default pictures, videos, archives and disk images move; audio, documents and software only when chosen | covered | `FileTypesTest::testTheDefaultIsTheStorageHogs`, `PolicyTest::testByDefaultTheStorageHogsMove` | |
+| File types as MIME types, groups (`image/*`) and file name endings (`*.iso`) for formats Nextcloud has no MIME type for | covered | `FileTypesTest`, `PolicyTest::testByDefaultTheStorageHogsMove` | |
+| Folder listings carry the state of every file (hot, cached, cold) and whether it is kept local, in one query per folder; folders are always hot | covered | `KeepLocalTest::testFolderListingsCarryTheStateOfEveryFile` | |
+| A copy of a cold file, alone or in a folder, is cold in the file list at once | covered | `KeepLocalTest::testCopiesOfColdFilesAreColdInTheFileListAtOnce` | |
+| An overwritten cold file is hot in the file list at once (PUT, chunked upload, a share recipient saving it); restoring its cold version makes it cold again | covered | `KeepLocalTest::testAnOverwrittenColdFileIsHotInTheFileListAtOnce`, `WebDavTest::testChunkedUploadOverAColdFile`, `testShareRecipientSavesASharedColdFile` | |
+| Thumbnails and the viewer show a cold picture from its preview: it stays cold, the preview is no use of it and works offline once made; downloading it brings it back; a folder called "Preview" is no preview route | covered | `WebDavTest::testPreviewsOfColdPicturesLeaveThemCold`, `RequestKindTest` | |
+| A file kept local is never moved; once it is no longer kept local, it moves | covered | `KeepLocalTest::testAFileKeptLocalIsNeverMovedToColdStorage` | |
+| A folder kept local covers everything below it, and only that (`Keep` does not cover `Keeper`) | covered | `KeepLocalTest::testAFolderKeptLocalKeepsEverythingInsideLocal` | |
+| Keeping a cold file local brings it back, over the cache budget, for good | covered | `KeepLocalTest::testKeepingAColdFileLocalBringsItBackForGood` | |
+| Keeping a folder local brings back the cold files in it | covered | `KeepLocalTest::testKeepingAFolderLocalBringsBackTheColdFilesInIt` | |
+| Kept local survives renaming the folder and moving the file | covered | `KeepLocalTest::testKeptLocalFollowsRenamesAndMoves` | |
+| A cold file moved, copied or restored from the trash bin into a folder kept local comes back; the original of a copy stays cold | covered | `KeepLocalTest::testColdFilesThatArriveInAFolderKeptLocalComeBack` | |
+| Files kept local but cold all the same come back with the daily housekeeping | covered | `KeepLocalTest::testKeptLocalFilesThatAreStillColdComeBackDaily` | |
+| Sidebar API: state, why a file is not moved, keep local, bring back | covered | `KeepLocalTest::testTheSidebarApiShowsTheStateAndKeepsFilesLocal` | |
+| Only users who may change a file keep it local; other users' files are not even visible; administrators can switch it off | covered | `KeepLocalTest::testOnlyUsersWhoMayChangeAFileKeepItLocal` | |
+| Pins of deleted files are removed | covered | `KeepLocalTest::testPinsOfDeletedFilesAreForgotten` | |
+| The Files app loads the script | covered | `KeepLocalTest::testTheFilesAppLoadsTheColdStorageScript` | |
+| In a browser: the file list marks cold files and files kept local; the sidebar tab shows the state, keeps a cold file local, and says why a file is not moved | covered | `tests/e2e/ui.spec.mjs` (`dev/test-e2e.sh`) | |
+
 ## §9 References and garbage collection
 
 | Scenario | Status | Test or gap | Prio |
@@ -330,7 +354,8 @@ Fix them along with the tests.
 | `testStore`, `hostKey`, `keyPair`, `initStore`, `dryRun` endpoints | covered | `AdministrationTest::testStoreEndpointsOfTheAdminPage` | |
 | A non-admin user gets 403 from every endpoint, nothing changes, and without a login nothing is answered | covered | `WebDavTest::testAdminApiIsForAdministratorsOnly` | |
 | Store credentials are stored encrypted, not in plain text | covered | `AdministrationTest::testStoreCredentialsAreEncryptedInTheDatabase` | |
-| Admin page in a browser (`js/admin.js`) | missing | the endpoints behind it are tested; the page itself is in "Manual checks" | P3 |
+| Admin page in a browser: simple and advanced view, file types by category, saving, the connection test, the dry run | covered | `tests/e2e/ui.spec.mjs` (`dev/test-e2e.sh`) | |
+| Admin page in a browser: the NAS connection form, host key detection, key pair, store initialisation | missing | the endpoints behind them are tested; the form is in "Manual checks" | P3 |
 
 ## §13 Nextcloud features
 
@@ -339,6 +364,7 @@ Fix them along with the tests.
 | Sync clients see no change (ETag, size, mtime, file id of file and folders) | covered | `WebDavTest::testSyncClientsSeeNoChangeThroughTheWholeLifecycle` | |
 | A full `files:scan` after an eviction gives folders a new ETag (directory mtime), never files | covered | documented in design §13; seen in `WebDavTest::testDisablingTheAppWithColdFilesLosesNothing` | |
 | Range requests over HTTP | covered | `WebDavTest::testRangeRequestsOnColdFile` | |
+| WebDAV COPY and MOVE of cold files and folders over HTTP: copies are placeholders and read back right, moves keep the file id | covered | `KeepLocalTest::testCopiesOfColdFilesAreColdInTheFileListAtOnce`, `testColdFilesThatArriveInAFolderKeptLocalComeBack`, `testKeptLocalFollowsRenamesAndMoves` | |
 | Shares and public links | covered | `WebDavTest::testSharesAndPublicLinksServeColdFiles` | |
 | `occ files:scan` leaves cold files untouched | covered | `NextcloudFeaturesTest::testFilesScanLeavesColdFilesUntouched` | |
 | Quota unchanged by tiering, and still enforced | covered | `WebDavTest::testQuotaIsUnchangedByTiering` | |
@@ -401,4 +427,5 @@ with a ZFS snapshot of the NAS dataset and an independent backup:
   recall
 - `occ nctier:recall --all` and disabling the app, on a test instance
 - the admin page: save the NAS connection, confirm the host key, generate a
-  key pair, test the connection, initialise the store, run a dry run
+  key pair, initialise the store
+- the Files app on a phone-sized screen, and with the sidebar open
