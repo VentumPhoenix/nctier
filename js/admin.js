@@ -81,6 +81,7 @@
 		row(translate('Objects on the NAS'), ((objects.present || {}).count || 0) + ' (' + bytes((objects.present || {}).bytes) + ')')
 		row(translate('In NAS trash'), ((objects.trashed || {}).count || 0) + ' (' + bytes((objects.trashed || {}).bytes) + ')')
 		row(translate('Waiting to be brought back'), status.recallQueue)
+		row(translate('Files and folders kept local by users'), status.pins || 0)
 		if (status.lastSweep) {
 			row(translate('Last sweep'), date(status.lastSweep.startedAt) + ' — ' + status.lastSweep.status)
 		}
@@ -151,9 +152,73 @@
 		return { type, options }
 	}
 
-	const CHECKBOX_DEFAULTS = { previews_before_tiering: 'yes', recall_on_access: 'yes', never_delete: 'no', read_only_store: 'no' }
+	const CHECKBOX_DEFAULTS = {
+		previews_before_tiering: 'yes',
+		recall_on_access: 'yes',
+		never_delete: 'no',
+		read_only_store: 'no',
+		allow_user_pins: 'yes',
+		use_fs_atime: 'no',
+	}
 
-	function fillPolicyForm(form, settings) {
+	// ----- Simple and Advanced view -----
+
+	const VIEW_KEY = 'nctier-admin-view'
+
+	function showView(view) {
+		const root = document.getElementById('nctier-admin')
+		root.classList.toggle('nctier-advanced', view === 'advanced')
+		root.querySelectorAll('.nctier-tabs [data-view]').forEach((tab) => {
+			tab.setAttribute('aria-selected', String(tab.dataset.view === view))
+		})
+		try {
+			window.localStorage.setItem(VIEW_KEY, view)
+		} catch (error) {
+			// Private browsing: the choice is just not remembered.
+		}
+	}
+
+	function savedView() {
+		try {
+			return window.localStorage.getItem(VIEW_KEY) === 'advanced' ? 'advanced' : 'simple'
+		} catch (error) {
+			return 'simple'
+		}
+	}
+
+	// ----- Kinds of files: checkboxes kept in step with the pattern list -----
+
+	let fileTypes = {}
+
+	const splitPatterns = (text) => text.split(',').map((pattern) => pattern.trim().toLowerCase()).filter((pattern) => pattern !== '')
+
+	function categoryPatterns(id) {
+		return ((fileTypes[id] || {}).patterns || []).map((pattern) => pattern.toLowerCase())
+	}
+
+	function checkboxesFromPatterns(form) {
+		const patterns = splitPatterns(form.querySelector('[name="mimetypes"]').value)
+		form.querySelectorAll('input[data-category]').forEach((box) => {
+			const own = categoryPatterns(box.dataset.category)
+			// Chosen as soon as one of its patterns is; saving completes it.
+			box.checked = own.some((pattern) => patterns.includes(pattern))
+		})
+	}
+
+	function patternsFromCheckboxes(form) {
+		const input = form.querySelector('[name="mimetypes"]')
+		const known = new Set(Object.keys(fileTypes).flatMap((id) => categoryPatterns(id)))
+		const custom = splitPatterns(input.value).filter((pattern) => !known.has(pattern))
+		const chosen = []
+		form.querySelectorAll('input[data-category]').forEach((box) => {
+			if (box.checked) {
+				chosen.push(...categoryPatterns(box.dataset.category))
+			}
+		})
+		input.value = [...new Set([...chosen, ...custom])].join(', ')
+	}
+
+	function fillPolicyForm(form, settings, effective) {
 		form.querySelectorAll('[name]').forEach((input) => {
 			const value = settings[input.name]
 			if (input.type === 'checkbox') {
@@ -164,6 +229,9 @@
 				input.value = value || ''
 			}
 		})
+		// The list in effect, also when it is the default.
+		form.querySelector('[name="mimetypes"]').value = ((effective && effective.mimetypes) || []).join(', ')
+		checkboxesFromPatterns(form)
 	}
 
 	function policyFormData(form) {
@@ -207,11 +275,19 @@
 			return
 		}
 
+		document.querySelectorAll('#nctier-admin .nctier-tabs [data-view]').forEach((tab) => {
+			tab.addEventListener('click', () => showView(tab.dataset.view))
+		})
+		showView(savedView())
+
 		const status = await refresh()
 		if (status) {
+			fileTypes = status.fileTypes || {}
 			fillStoreForm(storeForm, status.store)
-			fillPolicyForm(policyForm, status.settings)
+			fillPolicyForm(policyForm, status.settings, status.effective)
 		}
+		policyForm.querySelectorAll('input[data-category]').forEach((box) => box.addEventListener('change', () => patternsFromCheckboxes(policyForm)))
+		policyForm.querySelector('[name="mimetypes"]').addEventListener('input', () => checkboxesFromPatterns(policyForm))
 
 		storeForm.querySelectorAll('input[name="type"]').forEach((radio) => radio.addEventListener('change', () => showFieldsetFor(storeForm)))
 

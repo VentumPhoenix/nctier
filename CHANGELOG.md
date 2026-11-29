@@ -30,6 +30,11 @@ versions with a suffix such as `-beta.1` are pre-releases.
   only pictures and videos. File types can also be given as file name
   endings (`*.iso`), for formats Nextcloud knows no MIME type for. A file
   type list set before is kept.
+- The admin page has a **Simple** view with what most installations need
+  (the NAS connection, the mode, which file types move and after how many
+  days) and an **Advanced** view with every setting. File types are chosen
+  by category: pictures, videos, archives, disk images, audio, documents,
+  software.
 
 ### Fixed
 

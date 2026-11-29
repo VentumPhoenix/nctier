@@ -105,9 +105,11 @@ set up under **Administration settings → Cold storage (Beta)**:
 
 1. Enter the NAS connection (SFTP, S3 or a local directory), detect and
    confirm the SFTP host key, then *Test connection* and *Initialize store*.
-2. Choose what to move (file types, minimum age and size, exclusions, time
-   window, bandwidth) and start with the mode **Dry run**. *Show what would
-   be moved* lists the candidates without changing anything.
+2. Choose which file types move (by default pictures, videos, archives and
+   disk images) and after how many days, and start with the mode **Dry run**.
+   *Show what would be moved* lists the candidates without changing
+   anything. **Advanced** has every other setting: minimum size, exclusions,
+   time window, bandwidth, cache.
 3. Switch to **Active**. Background jobs (system cron) do the rest.
 
 The same is available on the command line:

@@ -12,8 +12,10 @@ namespace OCA\NcTier\Controller;
 use OCA\NcTier\AppInfo\Application;
 use OCA\NcTier\Db\FileIndex;
 use OCA\NcTier\Db\ObjectRepository;
+use OCA\NcTier\Db\PinRepository;
 use OCA\NcTier\Db\RecallQueue;
 use OCA\NcTier\Db\RunRepository;
+use OCA\NcTier\Service\FileTypes;
 use OCA\NcTier\Service\HealthService;
 use OCA\NcTier\Service\RunOptions;
 use OCA\NcTier\Service\SelfTest;
@@ -48,7 +50,7 @@ class AdminController extends Controller {
 	/** Settings the admin page may change, with their validation. */
 	private const SETTINGS = [
 		'mode' => '/^(off|dry-run|active)$/',
-		'mimetypes' => '/^[a-z0-9.+*\/,\s-]{0,1000}$/i',
+		'mimetypes' => '/^[a-z0-9.+*\/,\s_-]{0,4000}$/i',
 		'min_size_kib' => self::NUMBER,
 		'min_age_days' => self::DAYS,
 		'exclude_paths' => self::TEXT,
@@ -93,6 +95,7 @@ class AdminController extends Controller {
 		private readonly FileIndex $index,
 		private readonly ObjectRepository $objects,
 		private readonly RecallQueue $queue,
+		private readonly PinRepository $pins,
 		private readonly RunRepository $runs,
 		private readonly TieringRunner $runner,
 		private readonly ITempManager $tempManager,
@@ -133,6 +136,8 @@ class AdminController extends Controller {
 			'files' => $this->index->statistics(),
 			'objects' => $this->objects->statistics(),
 			'recallQueue' => $this->queue->count(),
+			'fileTypes' => FileTypes::CATEGORIES,
+			'pins' => $this->pins->count(),
 			'lastSweep' => $lastSweep === null ? null : ['status' => $lastSweep->status, 'startedAt' => $lastSweep->startedAt, 'stats' => $lastSweep->stats],
 			'lastTierRun' => json_decode($this->settings->get('last_tier_run', 'null'), true),
 		]);

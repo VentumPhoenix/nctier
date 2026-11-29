@@ -119,3 +119,31 @@
 	content: "✗";
 	color: var(--color-error);
 }
+
+#nctier-admin .nctier-tabs {
+	display: flex;
+	gap: 4px;
+	margin: 16px 0 8px;
+}
+
+#nctier-admin .nctier-tabs button[aria-selected="true"] {
+	background-color: var(--color-primary-element);
+	color: var(--color-primary-element-text);
+}
+
+#nctier-admin:not(.nctier-advanced) [data-level="advanced"],
+#nctier-admin.nctier-advanced [data-level="simple-only"] {
+	display: none !important;
+}
+
+#nctier-admin .nctier-types {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 16px;
+	max-width: 900px;
+}
+
+#nctier-admin .nctier-types legend {
+	width: 100%;
+	font-weight: bold;
+}
