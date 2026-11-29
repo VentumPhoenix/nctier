@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace OCA\NcTier\Db;
 
-use OCP\DB\Exception as DbException;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
 
@@ -49,23 +48,37 @@ class FileIndex {
 			'updated_at' => [$now, IQueryBuilder::PARAM_INT],
 		];
 
-		$this->db->beginTransaction();
-		try {
-			$delete = $this->db->getQueryBuilder();
-			$delete->delete(self::TABLE)
-				->where($delete->expr()->eq('fileid', $delete->createNamedParameter($fileId, IQueryBuilder::PARAM_INT)))
-				->executeStatement();
-			$insert = $this->db->getQueryBuilder();
-			$insert->insert(self::TABLE)->setValue('fileid', $insert->createNamedParameter($fileId, IQueryBuilder::PARAM_INT));
-			foreach ($values as $column => [$value, $type]) {
-				$insert->setValue($column, $insert->createNamedParameter($value, $type));
-			}
-			$insert->executeStatement();
-			$this->db->commit();
-		} catch (DbException $e) {
-			$this->db->rollBack();
-			throw $e;
+		// Update, else insert; if another process inserted the row in
+		// between, update after all. No transaction, and no error when two
+		// processes index the same file at once: the later write wins.
+		if ($this->update($fileId, $values) > 0) {
+			return;
 		}
+		$row = ['fileid' => $fileId];
+		foreach ($values as $column => [$value]) {
+			$row[$column] = $value;
+		}
+		if ($this->db->insertIgnoreConflict(self::TABLE, $row) > 0) {
+			return;
+		}
+		$this->update($fileId, $values);
+	}
+
+	/**
+	 * Nextcloud counts matched rows on every database (CLIENT_FOUND_ROWS on
+	 * MySQL), so an update with unchanged values counts too.
+	 *
+	 * @param array<string, array{0: int|null, 1: int}> $values
+	 * @return int the rows matched
+	 */
+	private function update(int $fileId, array $values): int {
+		$update = $this->db->getQueryBuilder();
+		$update->update(self::TABLE);
+		foreach ($values as $column => [$value, $type]) {
+			$update->set($column, $update->createNamedParameter($value, $type));
+		}
+		return $update->where($update->expr()->eq('fileid', $update->createNamedParameter($fileId, IQueryBuilder::PARAM_INT)))
+			->executeStatement();
 	}
 
 	public function delete(int $fileId): void {
