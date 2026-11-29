@@ -308,8 +308,52 @@ abstract class IntegrationTestCase extends TestCase {
 		$trash = Server::get(\OCA\Files_Trashbin\Trash\ITrashManager::class);
 		$items = array_values(array_filter($trash->listTrashRoot($user), static fn ($item): bool => $item->getName() === basename($path)));
 		self::assertCount(1, $items, 'Expected exactly one trash item for ' . $path);
-		$trash->removeItem($items[0]);
+		$this->removeFromTrash($items[0]);
 		self::assertFalse($this->userFolder($uid)->nodeExists($path));
+	}
+
+	/**
+	 * Remove an item from the trash bin for good, as the Files app does.
+	 *
+	 * Nextcloud's development branch (36) looks for the old versions of a
+	 * trash item in files_trashbin/files_trashbin/versions since
+	 * nextcloud/server#54278, so removing an item with versions fails there.
+	 * For exactly that error the versions are removed first, as a working
+	 * Nextcloud does, and a warning names the bug.
+	 */
+	protected function removeFromTrash(\OCA\Files_Trashbin\Trash\ITrashItem $item): void {
+		$trash = Server::get(\OCA\Files_Trashbin\Trash\ITrashManager::class);
+		try {
+			$trash->removeItem($item);
+			return;
+		} catch (\OCP\Files\NotFoundException $e) {
+			if (!str_contains($e->getMessage(), '/files_trashbin/files_trashbin/versions/')) {
+				throw $e;
+			}
+			self::warnOnce('Nextcloud cannot remove trash items with old versions: it looks for them in files_trashbin/files_trashbin/versions '
+				. '(since nextcloud/server#54278). The tests remove the versions first.');
+		}
+		$versions = Server::get(IRootFolder::class)->getUserFolder($item->getUser()->getUID())->getParent()->get('files_trashbin/versions');
+		self::assertInstanceOf(Folder::class, $versions);
+		$pattern = '/^' . preg_quote($item->getName(), '/') . '\.v\d+\.d' . $item->getDeletedTime() . '$/';
+		foreach ($versions->getDirectoryListing() as $version) {
+			if (preg_match($pattern, $version->getName()) === 1) {
+				$version->delete();
+			}
+		}
+		$trash->removeItem($item);
+	}
+
+	/**
+	 * Say once per run what a test had to work around. On GitHub Actions the
+	 * line is a workflow command, so the job shows it as a warning.
+	 */
+	protected static function warnOnce(string $message): void {
+		static $said = [];
+		if (!isset($said[$message])) {
+			$said[$message] = true;
+			fwrite(STDOUT, "\n::warning title=Nextcloud bug::" . $message . "\n");
+		}
 	}
 
 	/**

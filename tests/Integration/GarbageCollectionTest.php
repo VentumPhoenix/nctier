@@ -255,7 +255,7 @@ final class GarbageCollectionTest extends IntegrationTestCase {
 		$user = Server::get(\OCP\IUserManager::class)->get($uid);
 		$trash = Server::get(\OCA\Files_Trashbin\Trash\ITrashManager::class);
 		foreach ($trash->listTrashRoot($user) as $item) {
-			$trash->removeItem($item);
+			$this->removeFromTrash($item);
 		}
 		// The latest sweep still saw the placeholder: evidence from a new sweep is needed.
 		self::assertSame([], $audit->forgetLost()['forgotten']);
