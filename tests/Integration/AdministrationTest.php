@@ -157,6 +157,15 @@ final class AdministrationTest extends IntegrationTestCase {
 		self::assertStringStartsWith('ssh-rsa ', $public);
 		self::assertStringContainsString('PRIVATE KEY', $this->stores->config()->string('privateKey'));
 		self::assertSame('', $this->stores->config()->string('password'));
+
+		// Saved again without a password: the key stays. With a password typed
+		// in: back to logging in with it.
+		$sftp = ['host' => 'sftp-shell', 'port' => '2222', 'user' => 'nas', 'hostKey' => (string)$fingerprint];
+		$controller->saveStore('sftp', $sftp + ['password' => '']);
+		self::assertStringContainsString('PRIVATE KEY', $this->stores->config()->string('privateKey'));
+		$controller->saveStore('sftp', $sftp + ['password' => 'nas-password']);
+		self::assertSame('', $this->stores->config()->string('privateKey'));
+		self::assertSame('nas-password', $this->stores->config()->string('password'));
 	}
 
 	public function testStoreCredentialsAreEncryptedInTheDatabase(): void {

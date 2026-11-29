@@ -295,11 +295,16 @@ class AdminController extends Controller {
 			throw new \InvalidArgumentException('Unknown store type');
 		}
 		$current = $this->stores->isConfigured() ? $this->stores->config() : null;
+		// A password typed in means logging in with it. The private key, which
+		// would be used first, is not kept then, just as generating a key pair
+		// drops the password.
+		$newPassword = !in_array(trim((string)($options['password'] ?? '')), ['', '***'], true);
 		$merged = [];
 		foreach ($fields as $field) {
 			$value = trim((string)($options[$field] ?? ''));
 			$isSecret = in_array($field, self::SECRETS, true);
-			if ($isSecret && ($value === '' || $value === '***') && $current !== null && $current->type === $type) {
+			$keep = $isSecret && !($field === 'privateKey' && $newPassword);
+			if ($keep && ($value === '' || $value === '***') && $current !== null && $current->type === $type) {
 				$value = $current->string($field);
 			}
 			if ($value !== '') {

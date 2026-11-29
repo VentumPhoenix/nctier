@@ -51,6 +51,11 @@ versions with a suffix such as `-beta.1` are pre-releases.
 
 ### Fixed
 
+- After a key pair was generated on the admin page, a password typed in
+  later was not used: the generated key stayed and was tried first, so the
+  NAS refused the login until the key was installed there. A password typed
+  in now means logging in with it, just as generating a key pair drops the
+  password.
 - Downloading a folder that holds cold files as a ZIP file while the NAS
   was offline gave a broken ZIP file. Such a download is now refused before
   it starts (HTTP 503), like the download of a single cold file; folders
