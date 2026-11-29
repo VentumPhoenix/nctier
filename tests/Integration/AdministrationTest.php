@@ -182,6 +182,26 @@ final class AdministrationTest extends IntegrationTestCase {
 		self::assertSame('***', $controller->status()->getData()['store']['options']['password']);
 	}
 
+	/**
+	 * The admin page runs the environment check once per status request and
+	 * hands its result to the health check, which then takes it as it is.
+	 */
+	public function testTheHealthCheckTakesTheSelfTestItIsHanded(): void {
+		$problems = Server::get(\OCA\NcTier\Service\HealthService::class)->problems(false, [
+			['check' => 'handed', 'status' => 'error', 'message' => 'A result handed over'],
+			['check' => 'fine', 'status' => 'ok', 'message' => 'Fine'],
+		]);
+
+		self::assertSame('A result handed over', $problems['selftest-handed'] ?? null);
+		self::assertArrayNotHasKey('selftest-fine', $problems);
+
+		$status = Server::get(AdminController::class)->status()->getData();
+		$errors = array_filter($status['selfTest'], static fn (array $check): bool => $check['status'] === 'error');
+		foreach ($errors as $check) {
+			self::assertSame($check['message'], $status['problems']['selftest-' . $check['check']] ?? null);
+		}
+	}
+
 	public function testStoreEndpointsOfTheAdminPage(): void {
 		$controller = Server::get(AdminController::class);
 

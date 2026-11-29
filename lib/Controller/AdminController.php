@@ -114,6 +114,7 @@ class AdminController extends Controller {
 			$store = ['type' => $config->type, 'options' => $config->redacted()];
 		}
 		$lastSweep = $this->runs->last(SweepService::KIND);
+		$selfTest = $this->selfTest->run();
 		return new JSONResponse([
 			'settings' => $settings,
 			'effective' => [
@@ -140,9 +141,9 @@ class AdminController extends Controller {
 			'storeId' => $this->settings->storeId(),
 			// No network access here: the page must load quickly even when the
 			// NAS is offline. The health job checks the store every 5 minutes.
-			'problems' => $this->health->problems(false),
+			'problems' => $this->health->problems(false, $selfTest),
 			'health' => json_decode($this->settings->get('health', 'null'), true),
-			'selfTest' => $this->selfTest->run(),
+			'selfTest' => $selfTest,
 			'files' => $this->index->statistics(),
 			'objects' => $this->objects->statistics(),
 			'recallQueue' => $this->queue->count(),

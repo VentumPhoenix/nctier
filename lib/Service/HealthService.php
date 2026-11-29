@@ -34,11 +34,13 @@ class HealthService {
 	}
 
 	/**
+	 * @param ?list<array{check: string, status: string, message: string}> $selfTest the result of a self-test
+	 *        just run, so that the caller need not run it twice
 	 * @return array<string, string> problem key => human-readable description
 	 */
-	public function problems(bool $probeStore = true): array {
+	public function problems(bool $probeStore = true, ?array $selfTest = null): array {
 		$problems = [];
-		foreach ($this->selfTest->run() as $result) {
+		foreach ($selfTest ?? $this->selfTest->run() as $result) {
 			if ($result['status'] === 'error') {
 				$problems['selftest-' . $result['check']] = $result['message'];
 			}
