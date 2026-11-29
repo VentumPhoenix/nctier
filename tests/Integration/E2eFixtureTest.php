@@ -1,0 +1,55 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 VentumPhoenix
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\NcTier\Tests\Integration;
+
+use OCA\NcTier\Service\FileStateService;
+use OCP\IUserManager;
+use OCP\Server;
+
+/**
+ * Not a test of its own: prepares what the browser tests in tests/e2e
+ * look at, and leaves it in place (dev/test-e2e.sh runs it, then the
+ * browser, then removes the user).
+ */
+final class E2eFixtureTest extends IntegrationTestCase {
+	public const USER = 'e2e-user';
+	public const PASSWORD = 'E2e-Password-7!x';
+
+	protected function setUp(): void {
+		if (getenv('NCTIER_E2E') !== '1') {
+			self::markTestSkipped('Only for dev/test-e2e.sh');
+		}
+		parent::setUp();
+	}
+
+	protected function tearDown(): void {
+		// Keep the user, the files and the store for the browser.
+		$this->settings->set('fault_points', '');
+	}
+
+	public function testPrepareFilesForTheBrowser(): void {
+		$users = Server::get(IUserManager::class);
+		$users->get(self::USER)?->delete();
+		$users->createUser(self::USER, self::PASSWORD);
+		$cold = $this->writeFile(self::USER, 'Holiday/cold.jpg', self::photo());
+		$this->writeFile(self::USER, 'Holiday/hot.jpg', self::photo());
+		$pinned = $this->writeFile(self::USER, 'Holiday/pinned.jpg', self::photo());
+		$this->writeFile(self::USER, 'Holiday/notes.txt', self::randomContent(100_000));
+		$this->age($cold);
+		$this->tier();
+		Server::get(FileStateService::class)->setPinned($this->file(self::USER, 'Holiday/pinned.jpg'), self::USER, true);
+		// The admin page shows the defaults.
+		$this->settings->set('mimetypes', '');
+
+		$this->assertPlaceholder($this->file(self::USER, 'Holiday/cold.jpg'));
+		$this->assertNotPlaceholder($this->file(self::USER, 'Holiday/hot.jpg'));
+		self::assertNotNull($pinned);
+	}
+}

@@ -154,6 +154,7 @@ and the admin page lists them.
 dev/setup.sh                 # start Nextcloud 31, database, Redis and test NAS servers
 dev/test-unit.sh             # unit tests (no Nextcloud needed)
 dev/test-integration.sh      # integration, WebDAV and model-based tests inside Nextcloud
+dev/test-e2e.sh              # the Files app and the admin page in a browser (Playwright)
 python3 tools/test_nctier_restore.py   # disaster-recovery tool
 dev/build-js.sh              # rebuild js/nctier-files.js from src/ after changing it
 ```

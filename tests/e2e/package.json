@@ -1,0 +1,12 @@
+{
+	"name": "nctier-e2e",
+	"description": "Browser tests of nctier: the Files app and the admin page",
+	"private": true,
+	"license": "AGPL-3.0-or-later",
+	"scripts": {
+		"test": "playwright test"
+	},
+	"devDependencies": {
+		"@playwright/test": "1.49.1"
+	}
+}
