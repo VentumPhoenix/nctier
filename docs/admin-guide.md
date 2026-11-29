@@ -86,6 +86,11 @@ SeaweedFS) need *path-style addressing*. If the server's TLS certificate is
 not signed by a public CA, import it into Nextcloud:
 `occ security:certificates:import <file>`.
 
+nctier checks every upload by the MD5 that S3 returns as ETag. Buckets that
+encrypt with SSE-KMS or with keys of the client (SSE-C) return something
+else, so nctier refuses them and says why. Encryption with keys managed by
+S3 (SSE-S3, `AES256`, the AWS default) is fine.
+
 ### A mounted directory
 
 A local directory works too, for example an NFS share of the NAS mounted on

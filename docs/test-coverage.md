@@ -138,6 +138,7 @@ Fix them along with the tests.
 | SFTP connection drops in the middle of an upload (no object left) or a read (fails short, not taken for damage, next read works) | covered | `StoreContractTest::testSftpConnectionDropInTheMiddleOfATransfer` (dropping TCP proxy) | |
 | SFTP with phpseclib 2 (Nextcloud 31) and phpseclib 3 (later), which throws where version 2 returned false: the whole contract, drops and wrong credentials behave the same | covered | `StoreContractTest`, `RemoteStorePipelineTest` on Nextcloud 31 and 35 | |
 | S3 with TLS verification on: an untrusted certificate is refused as a configuration error, a CA imported into Nextcloud is honoured, verification can be switched off | covered | `StoreContractTest::testS3OverHttpsUsesNextcloudsTrustedCertificates` (Caddy with its own CA in front of RustFS) | |
+| S3 buckets with SSE-KMS or SSE-C, whose ETag is no MD5: refused with the reason, not as a damaged upload; the object is deleted again | covered | `StoreContractTest::testS3BucketsThatReturnNoMd5AsETagAreRefusedWithTheReason` (answers of S3 simulated) | |
 | SFTP verification setting forced to remote hash or read-back | covered | `StoreContractTest::testSftpVerificationModeCanBeForced` | |
 | Foreign instance's marker refused | covered | `AdministrationTest::testStoreMarkerOfAnotherInstanceIsRefused` | |
 | Non-empty directory without marker not adopted | covered | `AdministrationTest::testNonEmptyDirectoryIsNotAdopted` | |

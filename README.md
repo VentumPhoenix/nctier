@@ -75,7 +75,8 @@ Losing or corrupting data is the one thing nctier must never do:
   Netbird) with one of:
   - **SFTP** — recommended for TrueNAS. A user with shell access lets nctier
     verify uploads with `sha256sum` on the NAS instead of reading them back.
-  - **S3** — any S3-compatible server (Garage, RustFS, SeaweedFS, Ceph, AWS).
+  - **S3** — any S3-compatible server (Garage, RustFS, SeaweedFS, Ceph, AWS),
+    without SSE-KMS or SSE-C encryption (SSE-S3 is fine).
   - a **local directory**, for example an NFS mount of the NAS.
 
 Protect the NAS dataset with snapshots (ZFS on TrueNAS). They are an

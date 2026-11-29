@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\NcTier\Store\S3;
 
 use Aws\Exception\AwsException;
+use Aws\ResultInterface;
 use Aws\S3\Exception\S3Exception;
 use Aws\S3\S3Client;
 use GuzzleHttp\Psr7\LimitStream;
@@ -32,7 +33,9 @@ use OCA\NcTier\Stream\RangeReader;
  *
  * Every upload request carries Content-MD5, so the server rejects bodies that
  * were corrupted in transit or changed while being read. Afterwards the ETag
- * is compared with the expected (multipart) MD5 (design §5.3).
+ * is compared with the expected (multipart) MD5 (design §5.3). Buckets that
+ * encrypt with SSE-KMS or SSE-C return no MD5 as ETag, so they are refused
+ * with a message that says why.
  */
 final class S3Store implements RemoteStore {
 	private const SINGLE_PUT_LIMIT = 64 * 1024 * 1024;
@@ -270,6 +273,7 @@ final class S3Store implements RemoteStore {
 			'ContentMD5' => base64_encode((string)hex2bin($md5)),
 			'Metadata' => $metadata,
 		]), false);
+		self::assertEtagIsMd5($result);
 		return trim((string)$result['ETag'], '"');
 	}
 
@@ -282,6 +286,7 @@ final class S3Store implements RemoteStore {
 		$create = $this->call(fn () => $client->createMultipartUpload(['Bucket' => $this->bucket, 'Key' => $objectKey, 'Metadata' => $metadata]), false);
 		$uploadId = (string)$create['UploadId'];
 		try {
+			self::assertEtagIsMd5($create);
 			$parts = [];
 			foreach ($partMd5s as $index => $md5) {
 				$offset = $index * $partSize;
@@ -296,6 +301,7 @@ final class S3Store implements RemoteStore {
 					'ContentLength' => $length,
 					'ContentMD5' => base64_encode((string)hex2bin($md5)),
 				]), false);
+				self::assertEtagIsMd5($result);
 				$etag = trim((string)$result['ETag'], '"');
 				if ($etag !== $md5) {
 					throw new VerificationFailedException(sprintf('Part %d has ETag %s, expected %s', $index + 1, $etag, $md5));
@@ -402,6 +408,21 @@ final class S3Store implements RemoteStore {
 			throw new StoreException('Copy of ' . basename($from) . ' could not be verified; the original was kept');
 		}
 		$this->call(fn () => $this->client()->deleteObject(['Bucket' => $this->bucket, 'Key' => $from]));
+	}
+
+	/**
+	 * S3 returns the MD5 of the stored bytes as ETag, which every upload is
+	 * checked against, unless the object is encrypted with a key from KMS or
+	 * from the client (SSE-KMS, SSE-C). SSE-S3 keeps the MD5.
+	 */
+	private static function assertEtagIsMd5(ResultInterface $result): void {
+		$encryption = (string)($result['ServerSideEncryption'] ?? '');
+		$customerKey = ($result['SSECustomerAlgorithm'] ?? null) !== null;
+		if (str_starts_with($encryption, 'aws:kms') || $customerKey) {
+			throw new StoreException(sprintf('The bucket encrypts new objects with %s. S3 then returns no MD5 as ETag, '
+				. 'and nctier checks every upload by it. Use SSE-S3 (AES256) or no default encryption for this bucket.',
+				$customerKey ? 'a key of the client (SSE-C)' : 'SSE-KMS (' . $encryption . ')'));
+		}
 	}
 
 	private function deleteQuietly(string $objectKey): void {

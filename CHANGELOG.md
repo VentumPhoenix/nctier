@@ -163,6 +163,9 @@ kept; this is tested.
   encryption (tiering refuses; switching it on later loses nothing), no
   object storage as primary storage, no clustered setups.
 - Group folders are served correctly but are not a tiering source yet.
+- S3 buckets that encrypt with SSE-KMS or SSE-C are refused, as their ETag
+  is no MD5 to check uploads by; SSE-S3 is fine. The connection test says
+  so instead of reporting an unexpected ETag.
 - English and German.
 
 ## 0.1.0-beta.1 — 2026-11-28

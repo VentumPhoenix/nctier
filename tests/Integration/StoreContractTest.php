@@ -256,6 +256,50 @@ final class StoreContractTest extends TestCase {
 		(new S3Store('https://s3-tls', 'us-east-1', 'nctier-test', $prefix, $key, $secret, true, false, null, 10))->ping();
 	}
 
+	/**
+	 * @return array<string, array{array<string, string>, string}>
+	 */
+	public static function encryptionsWithoutMd5(): array {
+		return [
+			'SSE-KMS' => [['ServerSideEncryption' => 'aws:kms'], 'SSE-KMS (aws:kms)'],
+			'DSSE-KMS' => [['ServerSideEncryption' => 'aws:kms:dsse'], 'SSE-KMS (aws:kms:dsse)'],
+			'SSE-C' => [['ServerSideEncryption' => 'AES256', 'SSECustomerAlgorithm' => 'AES256'], 'SSE-C'],
+		];
+	}
+
+	/**
+	 * A bucket that encrypts with keys from KMS or from the client returns no
+	 * MD5 as ETag, so uploads cannot be checked by it. nctier says so, rather
+	 * than reporting a damaged upload, and deletes what it uploaded.
+	 *
+	 * @param array<string, string> $encryption what S3 answers to the upload
+	 */
+	#[DataProvider('encryptionsWithoutMd5')]
+	public function testS3BucketsThatReturnNoMd5AsETagAreRefusedWithTheReason(array $encryption, string $named): void {
+		$mock = new \Aws\MockHandler();
+		$mock->append(
+			static fn (\Aws\CommandInterface $command) => new \Aws\S3\Exception\S3Exception('Not Found', $command, ['code' => 'NotFound', 'response' => new \GuzzleHttp\Psr7\Response(404)]),
+			new \Aws\Result(['ETag' => '"6f5902ac237024bdd0c176cb93063dc4"'] + $encryption),
+			new \Aws\Result([]),
+		);
+		$store = new S3Store('', 'us-east-1', 'nctier-test', 'sse', 'a', 'b', true, false, null, 10);
+		(new \ReflectionProperty(S3Store::class, 'client'))->setValue($store, new S3Client([
+			'version' => '2006-03-01', 'region' => 'us-east-1', 'credentials' => ['key' => 'a', 'secret' => 'b'], 'handler' => $mock,
+		]));
+		[$path, $content] = $this->localFile(1000);
+
+		try {
+			$store->upload(ObjectPaths::newKey(), new UploadSource($path, strlen($content)));
+			self::fail('An upload that cannot be checked must fail');
+		} catch (VerificationFailedException $e) {
+			self::fail('No MD5 as ETag is no damaged upload: ' . $e->getMessage());
+		} catch (StoreException $e) {
+			self::assertStringContainsString($named, $e->getMessage());
+			self::assertStringContainsString('SSE-S3', $e->getMessage());
+		}
+		self::assertSame(0, $mock->count(), 'What was uploaded is deleted again');
+	}
+
 	public function testSftpVerificationModeCanBeForced(): void {
 		[$path, $content] = $this->localFile(100_000);
 		[$host, $port, $user, $password] = self::SFTP_SHELL;

@@ -214,7 +214,7 @@ bringing all files back first.
 
 | Store | During upload | After upload |
 |---|---|---|
-| S3 | every request carries `Content-MD5`; the server rejects corrupted bodies | `HEAD`: size equal, ETag equal to the expected MD5 or multipart ETag, and each part's ETag checked |
+| S3 | every request carries `Content-MD5`; the server rejects corrupted bodies | `HEAD`: size equal, ETag equal to the expected MD5 or multipart ETag, and each part's ETag checked. With SSE-KMS or SSE-C the ETag is no MD5: such buckets are refused, with that reason; SSE-S3 keeps it |
 | SFTP | SHA-256 computed over the bytes actually sent | remote size equal **and** SHA-256 computed on the NAS (`sha256sum`/`sha256` via SSH exec) — or, where exec is not allowed, the object is read back and hashed |
 | Local dir | SHA-256 over bytes sent, `fsync` | size and SHA-256 re-read |
 
