@@ -52,6 +52,20 @@
 	margin: 8px 0;
 }
 
+/* A checkbox or radio button on the line of its text, whatever margins the
+   Nextcloud release gives them. */
+#nctier-admin .nctier-form label:has(> input[type="checkbox"]),
+#nctier-admin .nctier-form label:has(> input[type="radio"]) {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+#nctier-admin .nctier-form label > input[type="checkbox"],
+#nctier-admin .nctier-form label > input[type="radio"] {
+	margin: 0;
+}
+
 #nctier-admin .nctier-form input[type="text"],
 #nctier-admin .nctier-form input[type="url"],
 #nctier-admin .nctier-form input[type="password"],
