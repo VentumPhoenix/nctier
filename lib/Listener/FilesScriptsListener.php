@@ -23,7 +23,8 @@ use OCP\Util;
  */
 class FilesScriptsListener implements IEventListener {
 	public function handle(Event $event): void {
-		Util::addTranslations(Application::APP_ID);
+		// Early too: the script names its sidebar tab when it loads.
+		Util::addTranslations(Application::APP_ID, null, true);
 		Util::addInitScript(Application::APP_ID, 'nctier-files');
 	}
 }

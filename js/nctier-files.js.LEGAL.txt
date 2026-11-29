@@ -23,6 +23,9 @@ escape-html/index.js:
    * MIT Licensed
    */
 
+sax/lib/sax.js:
+  /*! http://mths.be/fromcodepoint v0.1.0 by @mathias */
+
 @nextcloud/event-bus/dist/index.mjs:
   /*!
    * SPDX-FileCopyrightText: 2019 Nextcloud GmbH and Nextcloud contributors

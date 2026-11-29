@@ -10,10 +10,17 @@
  *   file back
  *
  * Every value from the server is inserted as text, never as HTML.
+ *
+ * Nextcloud 31 and 32 run version 3 of @nextcloud/files and their own
+ * sidebar; Nextcloud 33 and later run version 4, with separate registries
+ * and sidebar tabs that are web components. Each release reads only its
+ * own registries, so everything is registered with both.
  */
 import { mdiCloudOutline, mdiPin } from '@mdi/js'
 import { getRequestToken } from '@nextcloud/auth'
 import { FileAction, registerDavProperty, registerFileAction } from '@nextcloud/files'
+import { getSidebar, registerFileAction as registerFileActionV4, registerSidebarTab } from '@nextcloud/files-v4'
+import { registerDavProperty as registerDavPropertyV4 } from '@nextcloud/files-v4/dav'
 import { translate as t } from '@nextcloud/l10n'
 import { generateUrl } from '@nextcloud/router'
 
@@ -21,49 +28,81 @@ const svg = (path) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 2
 const COLD_ICON = svg(mdiCloudOutline)
 const PIN_ICON = svg(mdiPin)
 const TAB_ID = 'nctier'
+const TAB_TAG = 'nctier-files-sidebar-tab'
+const NAMESPACE = { nc: 'http://nextcloud.org/ns' }
 
-registerDavProperty('nc:nctier-state', { nc: 'http://nextcloud.org/ns' })
-registerDavProperty('nc:nctier-pinned', { nc: 'http://nextcloud.org/ns' })
+for (const register of [registerDavProperty, registerDavPropertyV4]) {
+	register('nc:nctier-state', NAMESPACE)
+	register('nc:nctier-pinned', NAMESPACE)
+}
 
 const stateOf = (node) => String(node?.attributes?.['nctier-state'] ?? '')
 const isPinned = (node) => String(node?.attributes?.['nctier-pinned'] ?? '') === 'true'
 
+/**
+ * Open the "Cold storage" tab of the sidebar for a node.
+ */
 function openTab(node) {
-	const sidebar = window.OCA?.Files?.Sidebar
-	if (!sidebar) {
+	const sidebar = getSidebar()
+	if (sidebar.available) {
+		sidebar.open(node, TAB_ID)
 		return
 	}
-	sidebar.setActiveTab?.(TAB_ID)
-	sidebar.open?.(node.path)
+	const legacy = window.OCA?.Files?.Sidebar
+	legacy?.setActiveTab?.(TAB_ID)
+	legacy?.open?.(node.path)
 }
 
-registerFileAction(new FileAction({
-	id: 'nctier-cold',
-	displayName: () => t('nctier', 'Cold'),
-	title: () => t('nctier', 'Stored on the NAS. Opening it fetches it from there; its preview is kept here.'),
-	iconSvgInline: () => COLD_ICON,
-	enabled: (nodes) => nodes.length === 1 && stateOf(nodes[0]) === 'cold',
-	inline: (node) => stateOf(node) === 'cold',
-	exec: async (node) => {
-		openTab(node)
-		return null
+/** The marks in the file list: cold, and kept local. */
+const MARKS = [
+	{
+		id: 'nctier-cold',
+		order: 90,
+		icon: COLD_ICON,
+		shows: (node) => stateOf(node) === 'cold',
+		name: () => t('nctier', 'Cold'),
+		title: () => t('nctier', 'Stored on the NAS. Opening it fetches it from there; its preview is kept here.'),
 	},
-	order: 90,
-}))
+	{
+		id: 'nctier-pinned',
+		order: 91,
+		icon: PIN_ICON,
+		shows: isPinned,
+		name: () => t('nctier', 'Kept local'),
+		title: () => t('nctier', 'Never moved to cold storage'),
+	},
+]
 
-registerFileAction(new FileAction({
-	id: 'nctier-pinned',
-	displayName: () => t('nctier', 'Kept local'),
-	title: () => t('nctier', 'Never moved to cold storage'),
-	iconSvgInline: () => PIN_ICON,
-	enabled: (nodes) => nodes.length === 1 && isPinned(nodes[0]),
-	inline: (node) => isPinned(node),
-	exec: async (node) => {
-		openTab(node)
-		return null
-	},
-	order: 91,
-}))
+for (const mark of MARKS) {
+	// Version 3: functions of (nodes) and (node).
+	registerFileAction(new FileAction({
+		id: mark.id,
+		displayName: mark.name,
+		title: mark.title,
+		iconSvgInline: () => mark.icon,
+		enabled: (nodes) => nodes.length === 1 && mark.shows(nodes[0]),
+		inline: (node) => mark.shows(node),
+		exec: async (node) => {
+			openTab(node)
+			return null
+		},
+		order: mark.order,
+	}))
+	// Version 4: functions of a context ({ nodes, view, folder }).
+	registerFileActionV4({
+		id: mark.id,
+		displayName: mark.name,
+		title: mark.title,
+		iconSvgInline: () => mark.icon,
+		enabled: ({ nodes }) => nodes.length === 1 && mark.shows(nodes[0]),
+		inline: ({ nodes }) => mark.shows(nodes[0]),
+		exec: async ({ nodes }) => {
+			openTab(nodes[0])
+			return null
+		},
+		order: mark.order,
+	})
+}
 
 async function api(method, path, body) {
 	const response = await fetch(generateUrl('/apps/nctier/api' + path), {
@@ -187,10 +226,64 @@ async function render(container, fileId) {
 	}
 }
 
+/**
+ * The tab in the sidebar of Nextcloud 33 and later: a web component, whose
+ * node the Files app sets.
+ */
+class ColdStorageTab extends HTMLElement {
+	set node(node) {
+		this.nctierNode = node
+		this.refresh()
+	}
+
+	get node() {
+		return this.nctierNode
+	}
+
+	set active(active) {
+		this.nctierActive = Boolean(active)
+		this.refresh()
+	}
+
+	get active() {
+		return this.nctierActive ?? false
+	}
+
+	connectedCallback() {
+		this.refresh()
+	}
+
+	refresh() {
+		const fileId = this.nctierNode?.fileid
+		if (!this.isConnected || !fileId || fileId === this.nctierShown) {
+			return
+		}
+		this.nctierShown = fileId
+		render(this, fileId)
+	}
+}
+
+registerSidebarTab({
+	id: TAB_ID,
+	displayName: t('nctier', 'Cold storage'),
+	iconSvgInline: COLD_ICON,
+	order: 90,
+	tagName: TAB_TAG,
+	async onInit() {
+		if (!window.customElements.get(TAB_TAG)) {
+			window.customElements.define(TAB_TAG, ColdStorageTab)
+		}
+	},
+})
+
+/**
+ * The tab in the sidebar of Nextcloud 31 and 32, which the Files app sets up
+ * after this script.
+ */
 function registerTab(attempt = 0) {
 	const sidebar = window.OCA?.Files?.Sidebar
 	if (!sidebar?.registerTab || !sidebar.Tab) {
-		// The sidebar is set up by the Files app after this script.
+		// Not there yet, or a release without it (Nextcloud 33 and later).
 		if (attempt < 50) {
 			window.setTimeout(() => registerTab(attempt + 1), 100)
 		}
