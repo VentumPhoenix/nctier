@@ -112,6 +112,33 @@ final class ExternalStorageTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * The root of an external storage, whose path in its storage is empty,
+	 * is a folder like any other: a ZIP download of it is checked for cold
+	 * files, and keeping it local covers and brings back the files in it.
+	 */
+	public function testTheRootOfAnExternalStorageIsAFolderLikeAnyOther(): void {
+		$uid = $this->createUser();
+		$this->mountExternalStorage('/Shelf', $uid);
+		$this->coldFile($uid, 'a.jpg', $content = self::randomContent(300_000));
+		$this->loginAsUser($uid);
+		$this->file($uid, 'a.jpg')->copy($this->userFolder($uid)->getPath() . '/Shelf/a.jpg');
+		$shelf = $this->userFolder($uid)->get('Shelf');
+		self::assertInstanceOf(\OCP\Files\Folder::class, $shelf);
+		$copy = $this->file($uid, 'Shelf/a.jpg');
+		$states = Server::get(\OCA\NcTier\Service\FileStateService::class);
+
+		self::assertSame($copy->getId(), $states->aColdFileIn($shelf, []), 'A ZIP download of it is checked for cold files');
+
+		$states->setPinned($shelf, $uid, true);
+		self::assertTrue(Server::get(\OCA\NcTier\Db\PinRepository::class)->keepsLocalById($copy->getId()), 'It covers the files in it');
+		self::assertSame('Shelf', $states->describe($copy)['pinnedVia']);
+		self::assertTrue(Server::get(\OCA\NcTier\Db\RecallQueue::class)->isQueued($copy->getId()), 'The cold file in it comes back');
+		$this->logout();
+		$this->runJob(\OCA\NcTier\BackgroundJob\RecallJob::class);
+		self::assertTrue($content === file_get_contents($this->externalDir . '/a.jpg'));
+	}
+
+	/**
 	 * Storages that are not Local (here an SFTP external storage) are not
 	 * wrapped: a cold file copied there arrives as its real content.
 	 */

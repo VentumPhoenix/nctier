@@ -61,7 +61,12 @@ class FileStateService {
 		$pinned = $this->pins->isPinned($fileId);
 		if (!$pinned && $location !== null) {
 			$folder = PinRepository::under($location['path'], $this->pins->pinnedFolderPaths($location['storage']));
-			$pinnedVia = $folder === null ? null : basename($folder);
+			// The root of a storage has no name of its own: its mount point's.
+			$pinnedVia = match ($folder) {
+				null => null,
+				'' => basename(rtrim($node->getMountPoint()->getMountPoint(), '/')),
+				default => basename($folder),
+			};
 		}
 		[$eligible, $because] = $isFolder ? [false, 'folder'] : $this->eligibility($node);
 		return [

@@ -35,6 +35,11 @@ versions with a suffix such as `-beta.1` are pre-releases.
   the copy, so they looked changed. The restore tool then brought a copy
   whose original was gone back only under `_unlisted/`, with the original's
   name. Copies are now listed under their own names.
+- The root of an external storage was not handled like other folders: a
+  ZIP download of all of it was not checked for cold files, so with the NAS
+  offline it still started and broke, and keeping it local did not cover
+  the files in it. Its path in its storage is empty, which the checks did
+  not expect.
 
 ## 0.1.0-beta.3 — 2026-11-29
 

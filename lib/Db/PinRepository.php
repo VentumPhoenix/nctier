@@ -125,12 +125,14 @@ class PinRepository {
 
 	/**
 	 * The pinned folder (one of $folderPaths) that $path lies in, if any.
+	 * The root of a storage, such as an external storage's, has the path ''
+	 * and holds everything else in it.
 	 *
 	 * @param list<string> $folderPaths
 	 */
 	public static function under(string $path, array $folderPaths): ?string {
 		foreach ($folderPaths as $folder) {
-			if ($folder !== '' && str_starts_with($path, $folder . '/')) {
+			if ($folder === '' ? $path !== '' : str_starts_with($path, $folder . '/')) {
 				return $folder;
 			}
 		}
@@ -222,8 +224,11 @@ class PinRepository {
 			->innerJoin('n', 'filecache', 'f', $qb->expr()->eq('f.fileid', 'n.fileid'))
 			->where($qb->expr()->eq('n.state', $qb->createNamedParameter(FileState::COLD, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('f.storage', $qb->createNamedParameter($storageId, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->like('f.path', $qb->createNamedParameter($this->db->escapeLikeParameter($folderPath) . '/%')))
 			->setMaxResults($limit);
+		// Below the root of a storage (path '') is all of it.
+		if ($folderPath !== '') {
+			$qb->andWhere($qb->expr()->like('f.path', $qb->createNamedParameter($this->db->escapeLikeParameter($folderPath) . '/%')));
+		}
 		$result = $qb->executeQuery();
 		$ids = [];
 		while (($id = $result->fetchOne()) !== false) {
