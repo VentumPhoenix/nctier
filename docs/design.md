@@ -305,7 +305,8 @@ because the placeholder already has the right size and mtime.
 | `getLocalFile` | probe; if placeholder → synchronous recall and return the real path (or a verified temporary copy if the cache budget does not allow a recall) |
 | `copy` (same storage) | files: placeholder → *copy-on-write*: a new placeholder with the same header, no transfer. Directories: own recursion, so that nested placeholders are copied the same way (Nextcloud's generic recursion would make dense copies) |
 | `copyFromStorage` (as target) | when the source is Local-backed: same as `copy`, resolving the source's physical path the way `Local::copyFromStorage` does; otherwise pass-through (a stream copy that reads through the source wrapper) |
-| `rename`, `moveFromStorage`, `unlink`, `rmdir`, `touch`, `writeStream`, `file_put_contents` | pass-through. A rename moves the placeholder and its header together |
+| `moveFromStorage` (as target) | pass-through, except where Local would `rename()` placeholders across mounts: `rename()` copies every byte there, so the placeholders are copied sparse with their times (as in `copyFromStorage`) and the source is removed, as `rename()` does. Whether two paths share a mount, a hard link tells (it only works within one); its temporary name is one Nextcloud ignores |
+| `rename`, `unlink`, `rmdir`, `touch`, `writeStream`, `file_put_contents` | pass-through. A rename moves the placeholder and its header together |
 
 ### 6.3 Paths that bypass wrappers (verified in Nextcloud 31.0.14; the integration tests cover them up to 35)
 

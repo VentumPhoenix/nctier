@@ -40,6 +40,11 @@ versions with a suffix such as `-beta.1` are pre-releases.
   offline it still started and broke, and keeping it local did not cover
   the files in it. Its path in its storage is empty, which the checks did
   not expect.
+- A cold file, or a folder with cold files, moved into an external storage
+  that is a mount of its own (another disk, an NFS share) arrived with all
+  its zeros written and used its full size there: Nextcloud moves with
+  rename(), which copies every byte between mounts. Such moves now copy
+  placeholders sparse and keep their times.
 
 ## 0.1.0-beta.3 — 2026-11-29
 

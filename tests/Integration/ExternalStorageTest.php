@@ -112,6 +112,44 @@ final class ExternalStorageTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * Moved into an external storage, a cold file keeps its file id, as
+	 * Nextcloud moves the cache entry along: it is cold in the file list at
+	 * once. The external storage is a mount of its own, where rename() would
+	 * copy every byte: it stays a sparse placeholder all the same, with
+	 * its time, and nothing goes to the trash bin. A folder moves alike.
+	 */
+	public function testColdFilesMovedIntoAnExternalStorageOnAnotherMount(): void {
+		$uid = $this->createUser();
+		$this->mountExternalStorage('/Shelf', $uid);
+		$this->coldFile($uid, 'a.jpg', $content = self::randomContent(300_000));
+		$this->coldFile($uid, 'Album/b.jpg', $inFolder = self::randomContent(300_000));
+		$this->loginAsUser($uid);
+		$fileId = $this->file($uid, 'a.jpg')->getId();
+		$mtime = filemtime($this->physicalPath($this->file($uid, 'a.jpg')));
+		// /srv/nas is a mount of its own, like a NAS or a disk would be.
+
+		$this->file($uid, 'a.jpg')->move($this->userFolder($uid)->getPath() . '/Shelf/a.jpg');
+		$this->userFolder($uid)->get('Album')->move($this->userFolder($uid)->getPath() . '/Shelf/Album');
+		$moved = $this->file($uid, 'Shelf/a.jpg');
+
+		self::assertSame($fileId, $moved->getId(), 'The same file id');
+		$row = Server::get(\OCA\NcTier\Db\FileIndex::class)->get($moved->getId());
+		self::assertSame(\OCA\NcTier\Db\FileState::COLD, $row?->state, 'Indexed as cold');
+		self::assertSame('cold', Server::get(\OCA\NcTier\Service\FileStateService::class)->describe($moved)['state']);
+		foreach (['a.jpg', 'Album/b.jpg'] as $path) {
+			self::assertNotNull(Server::get(PlaceholderProvider::class)->files()->readFromPath($this->externalDir . '/' . $path), $path . ' is a placeholder');
+			self::assertLessThan(256 * 1024, PlaceholderFile::allocatedBytes($this->externalDir . '/' . $path), $path . ' is sparse');
+		}
+		self::assertSame($mtime, filemtime($this->externalDir . '/a.jpg'), 'Its time');
+		self::assertSame($content, $moved->getContent());
+		self::assertSame($inFolder, $this->file($uid, 'Shelf/Album/b.jpg')->getContent());
+		self::assertFalse($this->userFolder($uid)->nodeExists('a.jpg'));
+		self::assertFalse($this->userFolder($uid)->nodeExists('Album'));
+		$user = Server::get(\OCP\IUserManager::class)->get($uid);
+		self::assertSame([], Server::get(\OCA\Files_Trashbin\Trash\ITrashManager::class)->listTrashRoot($user), 'Nothing in the trash bin');
+	}
+
+	/**
 	 * The root of an external storage, whose path in its storage is empty,
 	 * is a folder like any other: a ZIP download of it is checked for cold
 	 * files, and keeping it local covers and brings back the files in it.

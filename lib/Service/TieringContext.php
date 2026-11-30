@@ -158,8 +158,13 @@ class TieringContext {
 	 * copy references the same immutable remote object. With the storage and
 	 * the path of the copy in it, the copy is remembered for the index.
 	 */
-	public function copyOnWrite(string $sourcePhysical, string $targetPhysical, Placeholder $placeholder, ?TieringWrapper $storage = null, string $targetPath = ''): bool {
+	/**
+	 * @param ?int $mtime the copy's modification time; by default now, as a
+	 *        copy gets one (a move keeps the original's)
+	 */
+	public function copyOnWrite(string $sourcePhysical, string $targetPhysical, Placeholder $placeholder, ?TieringWrapper $storage = null, string $targetPath = '', ?int $mtime = null): bool {
 		$now = $this->time->getTime();
+		$mtime ??= $now;
 		try {
 			$object = $this->objects->touchReference($placeholder, $now);
 		} catch (\Throwable $e) {
@@ -169,7 +174,7 @@ class TieringContext {
 		$permissions = @fileperms($sourcePhysical);
 		$permissions = $permissions === false ? 0644 : $permissions & 0777;
 		try {
-			$temp = $this->placeholders()->createTemp($targetPhysical, $placeholder, $now, $permissions);
+			$temp = $this->placeholders()->createTemp($targetPhysical, $placeholder, $mtime, $permissions);
 		} catch (\Throwable $e) {
 			$this->logger->error('Cannot create placeholder copy at {path}', ['app' => 'nctier', 'path' => $targetPhysical, 'exception' => $e]);
 			return false;
@@ -179,7 +184,7 @@ class TieringContext {
 			return false;
 		}
 		if ($storage !== null) {
-			$this->rememberCopy($storage, $targetPath, $object->id, $placeholder, $now);
+			$this->rememberCopy($storage, $targetPath, $object->id, $placeholder, $mtime);
 		}
 		try {
 			$this->container->get(EventLog::class)->add('copy-on-write', null, $object->id, ['target' => basename($targetPhysical)], $now);

@@ -16,6 +16,7 @@ use OC\Files\Storage\Wrapper\Jail;
 use OC\Files\Storage\Wrapper\Wrapper;
 use OCA\NcTier\Placeholder\InvalidPlaceholderException;
 use OCA\NcTier\Placeholder\Placeholder;
+use OCA\NcTier\Placeholder\PlaceholderFile;
 use OCA\NcTier\Placeholder\PlaceholderFormat;
 use OCA\NcTier\Service\TieringContext;
 use OCP\Files\Storage\IStorage;
@@ -218,7 +219,102 @@ class TieringWrapper extends Wrapper {
 		}
 		// Local would copy the physical file directly. Do the same, but keep
 		// placeholders sparse instead of writing gigabytes of zeros.
-		return $this->copyPhysical($sourcePhysical, $targetInternalPath);
+		return $this->copyPhysical($sourcePhysical, $targetInternalPath, $preserveMtime);
+	}
+
+	/**
+	 * Between storages of type Local, Nextcloud moves with rename(). Across
+	 * mounted file systems rename() copies every byte, so placeholders would
+	 * arrive with all their zeros written and use their full size. Where a
+	 * move would carry placeholders across, they are copied sparse with their
+	 * times instead, and the source is removed, as rename() does. Within one
+	 * file system, and whatever holds no placeholder, rename() stays.
+	 */
+	public function moveFromStorage(IStorage $sourceStorage, string $sourceInternalPath, string $targetInternalPath): bool {
+		if ($sourceStorage !== $this && $this->isDirectlyLocal()) {
+			$sourcePhysical = self::rawSourcePath($sourceStorage, $sourceInternalPath);
+			$targetPhysical = $this->physicalPath($targetInternalPath);
+			if ($sourcePhysical !== null && !self::sameMount($sourcePhysical, dirname($targetPhysical)) && $this->holdsPlaceholders($sourcePhysical)) {
+				return $this->copyPhysical($sourcePhysical, $targetInternalPath, true) && self::removePhysical($sourcePhysical);
+			}
+		}
+		return parent::moveFromStorage($sourceStorage, $sourceInternalPath, $targetInternalPath);
+	}
+
+	/**
+	 * Would rename() move $source into $targetDirectory as it is? Only within
+	 * one mounted file system, which is also where a hard link can be made.
+	 * The link gets a temporary name that Nextcloud ignores and the sweep
+	 * removes if it is ever left behind.
+	 */
+	private static function sameMount(string $source, string $targetDirectory): bool {
+		$file = self::firstFile($source);
+		if ($file === null) {
+			return true;
+		}
+		$probe = PlaceholderFile::tempPathFor($targetDirectory . '/mount-probe');
+		if (!@link($file, $probe)) {
+			return false;
+		}
+		@unlink($probe);
+		return true;
+	}
+
+	private static function firstFile(string $path): ?string {
+		if (is_link($path)) {
+			return null;
+		}
+		if (is_file($path)) {
+			return $path;
+		}
+		foreach (is_dir($path) ? (scandir($path) ?: []) : [] as $entry) {
+			if (!Filesystem::isIgnoredDir($entry) && ($found = self::firstFile($path . '/' . $entry)) !== null) {
+				return $found;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Is $physical a placeholder, or a folder with one in it? A damaged one
+	 * does not count: rename() moves it as it is.
+	 */
+	private function holdsPlaceholders(string $physical): bool {
+		if (is_link($physical)) {
+			return false;
+		}
+		if (is_dir($physical)) {
+			foreach (scandir($physical) ?: [] as $entry) {
+				if (!Filesystem::isIgnoredDir($entry) && $this->holdsPlaceholders($physical . '/' . $entry)) {
+					return true;
+				}
+			}
+			return false;
+		}
+		if (!is_file($physical) || (int)@filesize($physical) < PlaceholderFormat::MIN_FILE_SIZE) {
+			return false;
+		}
+		try {
+			return $this->tiering->placeholders()->readFromPath($physical) !== null;
+		} catch (InvalidPlaceholderException) {
+			return false;
+		}
+	}
+
+	/** Remove what was moved, as rename() leaves nothing behind. */
+	private static function removePhysical(string $physical): bool {
+		if (!is_dir($physical) || is_link($physical)) {
+			return @unlink($physical);
+		}
+		$iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($physical, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST);
+		foreach ($iterator as $entry) {
+			/** @var \SplFileInfo $entry */
+			$removed = $entry->isDir() && !$entry->isLink() ? @rmdir($entry->getPathname()) : @unlink($entry->getPathname());
+			if (!$removed) {
+				return false;
+			}
+		}
+		return @rmdir($physical);
 	}
 
 	/**
@@ -258,11 +354,15 @@ class TieringWrapper extends Wrapper {
 	/**
 	 * Mirrors Local::copyFromStorage()'s direct copy (Local('/')->copy()).
 	 */
-	private function copyPhysical(string $sourcePhysical, string $targetPath): bool {
+	/**
+	 * @param bool $preserveMtime keep the source's modification times, as a move does
+	 */
+	private function copyPhysical(string $sourcePhysical, string $targetPath, bool $preserveMtime = false): bool {
 		// Same test as Local::copy() (follows symlinks like Local does).
 		if (is_dir($sourcePhysical)) {
-			return $this->copyPhysicalDirectory($sourcePhysical, $targetPath);
+			return $this->copyPhysicalDirectory($sourcePhysical, $targetPath, $preserveMtime);
 		}
+		$mtime = $preserveMtime ? @filemtime($sourcePhysical) : false;
 
 		try {
 			$placeholder = $this->tiering->placeholders()->readFromPath($sourcePhysical);
@@ -272,12 +372,18 @@ class TieringWrapper extends Wrapper {
 		}
 		$targetPhysical = $this->physicalPath($targetPath);
 		if ($placeholder !== null) {
-			return $this->tiering->copyOnWrite($sourcePhysical, $targetPhysical, $placeholder, $this, $targetPath);
+			return $this->tiering->copyOnWrite($sourcePhysical, $targetPhysical, $placeholder, $this, $targetPath, $mtime === false ? null : $mtime);
 		}
-		return $this->tiering->rawCopy($sourcePhysical, $targetPhysical);
+		if (!$this->tiering->rawCopy($sourcePhysical, $targetPhysical)) {
+			return false;
+		}
+		if ($mtime !== false) {
+			@touch($targetPhysical, $mtime);
+		}
+		return true;
 	}
 
-	private function copyPhysicalDirectory(string $sourcePhysical, string $targetPath): bool {
+	private function copyPhysicalDirectory(string $sourcePhysical, string $targetPath, bool $preserveMtime = false): bool {
 		$inner = $this->getWrapperStorage();
 		if ($inner->file_exists($targetPath)) {
 			$removed = $inner->is_dir($targetPath) ? $inner->rmdir($targetPath) : $inner->unlink($targetPath);
@@ -293,9 +399,13 @@ class TieringWrapper extends Wrapper {
 			if (Filesystem::isIgnoredDir($entry)) {
 				continue;
 			}
-			if (!$this->copyPhysical($sourcePhysical . '/' . $entry, $targetPath . '/' . $entry)) {
+			if (!$this->copyPhysical($sourcePhysical . '/' . $entry, $targetPath . '/' . $entry, $preserveMtime)) {
 				return false;
 			}
+		}
+		$mtime = $preserveMtime ? @filemtime($sourcePhysical) : false;
+		if ($mtime !== false) {
+			@touch($this->physicalPath($targetPath), $mtime);
 		}
 		return true;
 	}

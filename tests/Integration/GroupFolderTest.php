@@ -67,6 +67,11 @@ final class GroupFolderTest extends IntegrationTestCase {
 		$moved = $this->file($uid, $this->mountPoint . '/a.jpg');
 		self::assertTrue($this->placeholderInGroupFolder($moved)->sameObjectAs($original), 'Moved as a placeholder');
 		self::assertSame($content, $moved->getContent());
+		// Across storages a move is a copy and a delete, with a new file id:
+		// the file list shows it as cold at once.
+		$row = Server::get(\OCA\NcTier\Db\FileIndex::class)->get($moved->getId());
+		self::assertNotNull($row, 'Indexed at once');
+		self::assertSame(\OCA\NcTier\Db\FileState::COLD, $row->state);
 		for ($i = 0; $i < 3; $i++) {
 			[$sweep, $gc] = $this->sweepAndCollect();
 			self::assertTrue($sweep->isComplete(), (string)$sweep->errorSummary());

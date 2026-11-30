@@ -171,6 +171,7 @@ Fix them along with the tests.
 | `copy` of a file is copy-on-write | covered | `NextcloudFeaturesTest::testCopyIsCopyOnWrite` | |
 | `copy` of a folder with nested cold files | covered | `NextcloudFeaturesTest::testCopyOfFolderWithColdFiles` | |
 | `copyFromStorage` from another Local-backed storage stays a sparse placeholder: into a Local external storage, from a share into the recipient's home | covered | `ExternalStorageTest`, `NextcloudFeaturesTest::testShareRecipientCopiesAColdFile` | |
+| A cold file or a folder with cold files moved into a Local external storage on another mount, where `rename()` copies every byte: it stays sparse, keeps its time and file id, is cold in the file list at once, and nothing goes to the trash bin | covered | `ExternalStorageTest::testColdFilesMovedIntoAnExternalStorageOnAnotherMount` | |
 | ... into a group folder: a valid placeholder, written byte for byte by the group folder's wrappers | covered | `GroupFolderTest::testColdFileCopiedIntoAGroupFolderStaysAPlaceholder` | |
 | Copy of a cold file to a non-Local storage carries the real content (stream copy) | covered | `ExternalStorageTest::testCopyToANonLocalExternalStorageCarriesTheRealContent` | |
 | `rename`/move keeps placeholder and file id | covered | `NextcloudFeaturesTest::testMoveKeepsPlaceholderAndFileId` | |
