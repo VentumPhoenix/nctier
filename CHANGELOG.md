@@ -7,7 +7,16 @@
 All notable changes to nctier. Versions follow [Semantic Versioning](https://semver.org/);
 versions with a suffix such as `-beta.1` are pre-releases.
 
-## Unreleased
+## 0.1.0-beta.4 — 2026-11-30
+
+Fourth beta: fixes from a review of the code, most of them for what happens
+after a crash or a NAS outage in the middle of a run, and for cold files in
+group folders and external storages. **Use it only with data that has an
+independent backup**, and keep snapshots of the NAS dataset.
+
+**Updating from an earlier beta:** replace the `nctier` folder with the new
+one and run `occ upgrade`. Settings, cold files and the store on the NAS are
+kept; the update from 0.1.0-beta.3 is tested.
 
 ### Fixed
 
@@ -57,6 +66,14 @@ versions with a suffix such as `-beta.1` are pre-releases.
   file with the content was kept but reported nowhere. The sweep now
   reports it, and administrators see it on the admin page and are
   notified.
+
+### Testing
+
+- Every scenario the design promises has a test: 243 of 243 (see
+  `docs/test-coverage.md`), each fix above among them.
+- The randomised model test ends every run with at least one cold file, so
+  a run in which the NAS happened to be offline whenever a file was old
+  enough no longer fails, and a failed comparison shows what differed.
 
 ## 0.1.0-beta.3 — 2026-11-29
 

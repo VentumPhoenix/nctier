@@ -32,7 +32,7 @@ The admin page checks the server for these and lists what is missing under
 
 ```bash
 cd /var/www/nextcloud/custom_apps     # or apps/, wherever your apps live
-curl -L https://github.com/VentumPhoenix/nctier/releases/download/v0.1.0-beta.3/nctier-0.1.0-beta.3.tar.gz | tar xz
+curl -L https://github.com/VentumPhoenix/nctier/releases/download/v0.1.0-beta.4/nctier-0.1.0-beta.4.tar.gz | tar xz
 chown -R www-data:www-data nctier
 sudo -u www-data php ../occ app:enable nctier
 ```
@@ -204,6 +204,14 @@ Nextcloud (also from the trash bin), run `occ nctier:sweep`, then
 
 **Database restored or lost.** `occ nctier:sweep` rebuilds nctier's tables
 from the placeholders.
+
+**Content saved next to a file.** A program that writes to the data
+directory directly, past Nextcloud, may write to a file just as nctier
+replaces it. nctier keeps what was written and puts it back; if that fails,
+the admin page names a hidden file `.<name>.nctier-restore-<code>.part` next
+to the file. Compare the two, move the hidden file into place if it holds
+the newer content, run `occ files:scan` for the user, and delete what you
+no longer need. nctier never removes such a file itself.
 
 **Server lost.** The NAS holds a daily manifest of all cold files.
 [`tools/nctier-restore.py`](../tools/nctier-restore.py) rebuilds a folder

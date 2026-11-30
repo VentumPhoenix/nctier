@@ -26,7 +26,7 @@ Set it up under Administration settings → Cold storage, in a simple view with 
 
 Update nctier before updating Nextcloud: while the app is disabled, cold files cannot be opened.
 	]]></description>
-	<version>0.1.0-beta.3</version>
+	<version>0.1.0-beta.4</version>
 	<licence>agpl</licence>
 	<author homepage="https://github.com/VentumPhoenix">VentumPhoenix</author>
 	<namespace>NcTier</namespace>
