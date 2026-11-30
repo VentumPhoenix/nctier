@@ -290,7 +290,7 @@ class FileStateService {
 	 */
 	public function stateOf(int $fileId): string {
 		$row = $this->index->get($fileId);
-		$file = $this->resolver->resolve($fileId);
+		$file = $this->resolver->locate($fileId);
 		if ($file !== null) {
 			try {
 				if ($this->placeholders->files()->readFromPath($file->physicalPath()) !== null) {

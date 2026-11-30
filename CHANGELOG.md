@@ -22,6 +22,14 @@ versions with a suffix such as `-beta.1` are pre-releases.
   clean up every cut-off upload on the unreachable NAS as well. The run now
   stops at the first file that finds the NAS gone, opens the circuit
   breaker, and leaves the clean-up to the housekeeping once the NAS is back.
+- A cold file in a group folder or an external storage did not come back
+  when a user kept it local or clicked "Bring it back now": the recall only
+  looked in home folders, dropped the request, and the daily housekeeping
+  asked again for ever. Such files now come back, and stay local there.
+- A cold file in a group folder or an external storage that was overwritten
+  outside Nextcloud kept its index row for good, so it was still shown as
+  cold and its object was never collected. The sweep now checks these rows
+  like those of home folders.
 
 ## 0.1.0-beta.3 — 2026-11-29
 

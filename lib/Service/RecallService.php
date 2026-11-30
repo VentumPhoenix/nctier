@@ -56,12 +56,12 @@ class RecallService {
 	 * Bring one file back, typically from the recall queue or `occ nctier:recall`.
 	 */
 	public function recallFile(int $fileId, bool $respectCacheBudget): Outcome {
-		$file = $this->resolver->resolve($fileId);
+		$file = $this->resolver->locate($fileId);
 		if ($file === null) {
-			return Outcome::skipped('file not found in a home folder');
+			return Outcome::skipped('file not found');
 		}
 		try {
-			$placeholder = $file->wrapper->probe($file->internalPath);
+			$placeholder = $file->wrapper->probe($file->path);
 		} catch (InvalidPlaceholderException $e) {
 			return Outcome::failed('damaged placeholder: ' . $e->getMessage());
 		}
@@ -72,7 +72,7 @@ class RecallService {
 			return Outcome::skipped('local cache budget exhausted');
 		}
 		try {
-			$this->recallInPlace($file->wrapper, $file->internalPath, $placeholder, true);
+			$this->recallInPlace($file->wrapper, $file->path, $placeholder, true);
 		} catch (LockedException) {
 			return Outcome::busy('file is in use');
 		} catch (ConcurrentModificationException $e) {
@@ -80,10 +80,10 @@ class RecallService {
 		} catch (StoreUnavailableException $e) {
 			return Outcome::failed('cold storage unreachable: ' . $e->getMessage());
 		} catch (VerificationFailedException $e) {
-			$this->logger->critical('Recall of {path} refused: {message}', ['app' => 'nctier', 'path' => $file->node->getPath(), 'message' => $e->getMessage()]);
+			$this->logger->critical('Recall of {path} refused: {message}', ['app' => 'nctier', 'path' => $file->name, 'message' => $e->getMessage()]);
 			return Outcome::failed('remote copy failed verification: ' . $e->getMessage());
 		} catch (\Throwable $e) {
-			$this->logger->error('Recall of {path} failed', ['app' => 'nctier', 'path' => $file->node->getPath(), 'exception' => $e]);
+			$this->logger->error('Recall of {path} failed', ['app' => 'nctier', 'path' => $file->name, 'exception' => $e]);
 			return Outcome::failed($e->getMessage());
 		}
 		return Outcome::done($placeholder->size);

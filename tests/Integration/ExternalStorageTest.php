@@ -91,6 +91,27 @@ final class ExternalStorageTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * A cold file in an external storage comes back when asked for, through
+	 * the recall queue, like one in a home folder.
+	 */
+	public function testAColdFileInAnExternalStorageComesBackWhenAskedFor(): void {
+		$uid = $this->createUser();
+		$this->mountExternalStorage('/Shelf', $uid);
+		$this->coldFile($uid, 'a.jpg', $content = self::randomContent(300_000));
+		$this->loginAsUser($uid);
+		$this->file($uid, 'a.jpg')->copy($this->userFolder($uid)->getPath() . '/Shelf/a.jpg');
+		$copy = $this->file($uid, 'Shelf/a.jpg');
+		$this->logout();
+
+		self::assertTrue(Server::get(\OCA\NcTier\Service\FileStateService::class)->requestRecall($copy), 'It is cold');
+		$this->runJob(\OCA\NcTier\BackgroundJob\RecallJob::class);
+
+		self::assertNull(Server::get(PlaceholderProvider::class)->files()->readFromPath($this->externalDir . '/a.jpg'));
+		self::assertTrue($content === file_get_contents($this->externalDir . '/a.jpg'), 'Its content is back in the external storage');
+		$this->assertPlaceholder($this->file($uid, 'a.jpg'));
+	}
+
+	/**
 	 * Storages that are not Local (here an SFTP external storage) are not
 	 * wrapped: a cold file copied there arrives as its real content.
 	 */

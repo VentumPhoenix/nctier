@@ -262,27 +262,53 @@ final class SweepCompletenessTest extends IntegrationTestCase {
 	}
 
 	/**
-	 * An index row whose file exists but outside every home folder (moved into
-	 * a group folder, say) cannot be checked, so it keeps its object.
+	 * An index row whose file exists where nctier cannot read it (a storage
+	 * that is not of type Local, an SFTP external storage say) cannot be
+	 * checked, so it keeps its object.
 	 */
-	public function testIndexRowOutsideEveryHomeFolderKeepsItsObject(): void {
+	public function testIndexRowOfAFileNctierCannotReadKeepsItsObject(): void {
 		$uid = $this->createUser();
 		$gone = $this->coldFile($uid, 'gone.jpg');
-		$row = Server::get(\OCA\NcTier\Db\FileIndex::class)->get($this->file($uid, 'gone.jpg')->getId());
+		$index = Server::get(\OCA\NcTier\Db\FileIndex::class);
+		$row = $index->get($this->file($uid, 'gone.jpg')->getId());
 		self::assertNotNull($row);
 		$this->deletePermanently($uid, 'gone.jpg');
-		// Point a cold row at a file that exists but is in no home folder.
-		$foreign = $this->fileIdOutsideHomes();
-		Server::get(\OCA\NcTier\Db\FileIndex::class)->put($foreign, $row->objectId, \OCA\NcTier\Db\FileState::COLD, $row->storageId, $row->localSize, $row->localMtime, 0, null, time());
-
-		for ($i = 0; $i < 3; $i++) {
-			[$sweep, $gc] = $this->sweepAndCollect();
-			self::assertTrue($sweep->isComplete(), (string)$sweep->errorSummary());
-			self::assertGreaterThanOrEqual(1, $sweep->unverifiedIndexRows);
-			self::assertSame(0, $gc->trashed);
+		[$foreign, $storage] = $this->fileInAStorageNctierCannotRead();
+		try {
+			$index->put($foreign, $row->objectId, \OCA\NcTier\Db\FileState::COLD, $row->storageId, $row->localSize, $row->localMtime, 0, null, time());
+			for ($i = 0; $i < 3; $i++) {
+				[$sweep, $gc] = $this->sweepAndCollect();
+				self::assertTrue($sweep->isComplete(), (string)$sweep->errorSummary());
+				self::assertGreaterThanOrEqual(1, $sweep->unverifiedIndexRows);
+				self::assertSame(0, $gc->trashed);
+			}
+			self::assertFileExists($this->objectPath($gone));
+		} finally {
+			$index->deleteIf($foreign, $row->objectId, \OCA\NcTier\Db\FileState::COLD);
+			$this->removeStorage($storage);
 		}
-		self::assertFileExists($this->objectPath($gone));
-		Server::get(\OCA\NcTier\Db\FileIndex::class)->deleteIf($foreign, $row->objectId, \OCA\NcTier\Db\FileState::COLD);
+	}
+
+	/**
+	 * Outside home folders, a row whose file is in a storage of type Local
+	 * (the data directory's own, here) is checked like any other: a file
+	 * there that is no placeholder for the object makes the row stale.
+	 */
+	public function testIndexRowOfAFileInAnotherLocalStorageIsChecked(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'gone.jpg');
+		$index = Server::get(\OCA\NcTier\Db\FileIndex::class);
+		$row = $index->get($this->file($uid, 'gone.jpg')->getId());
+		self::assertNotNull($row);
+		$this->deletePermanently($uid, 'gone.jpg');
+		$foreign = $this->fileIdOutsideHomes();
+		$index->put($foreign, $row->objectId, \OCA\NcTier\Db\FileState::COLD, $row->storageId, $row->localSize, $row->localMtime, 0, null, time());
+
+		[$sweep] = $this->sweepAndCollect();
+
+		self::assertSame(0, $sweep->unverifiedIndexRows);
+		self::assertGreaterThanOrEqual(1, $sweep->staleIndexRows);
+		self::assertNull($index->get($foreign), 'The row is gone');
 	}
 
 	/**
@@ -381,6 +407,35 @@ final class SweepCompletenessTest extends IntegrationTestCase {
 	/**
 	 * A file id of the root storage (outside every home folder).
 	 */
+	/**
+	 * A file in a storage of a type nctier does not wrap, as Nextcloud's
+	 * cache knows it.
+	 *
+	 * @return array{0: int, 1: int} its file id and its storage's numeric id
+	 */
+	private function fileInAStorageNctierCannotRead(): array {
+		$db = Server::get(\OCP\IDBConnection::class);
+		$qb = $db->getQueryBuilder();
+		$qb->insert('storages')->values(['id' => $qb->createNamedParameter('sftp::nctier-test-' . bin2hex(random_bytes(4)) . '/')])->executeStatement();
+		$storage = $qb->getLastInsertId();
+		$qb = $db->getQueryBuilder();
+		$qb->insert('filecache')->values([
+			'storage' => $qb->createNamedParameter($storage, \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT),
+			'path' => $qb->createNamedParameter('a.jpg'),
+			'path_hash' => $qb->createNamedParameter(md5('a.jpg')),
+			'name' => $qb->createNamedParameter('a.jpg'),
+		])->executeStatement();
+		return [$qb->getLastInsertId(), $storage];
+	}
+
+	private function removeStorage(int $storage): void {
+		$db = Server::get(\OCP\IDBConnection::class);
+		foreach (['filecache' => 'storage', 'storages' => 'numeric_id'] as $table => $column) {
+			$qb = $db->getQueryBuilder();
+			$qb->delete($table)->where($qb->expr()->eq($column, $qb->createNamedParameter($storage, \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT)))->executeStatement();
+		}
+	}
+
 	private function fileIdOutsideHomes(): int {
 		$qb = Server::get(\OCP\IDBConnection::class)->getQueryBuilder();
 		$qb->select('f.fileid')->from('filecache', 'f')

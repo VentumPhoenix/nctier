@@ -293,11 +293,12 @@ class SweepService {
 				if ($object === null || $object->storeId !== $storeId) {
 					continue;
 				}
-				$file = $this->resolver->resolve($row->fileId);
+				$file = $this->resolver->locate($row->fileId);
 				if ($file === null) {
 					if ($this->fileIdExists($row->fileId)) {
-						// The file exists outside a home folder; keep the row,
-						// which keeps the object referenced.
+						// The file exists where nctier cannot read it (not a
+						// Local storage); keep the row, which keeps the object
+						// referenced.
 						$report->unverifiedIndexRows++;
 						continue;
 					}

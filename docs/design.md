@@ -858,7 +858,7 @@ Settings live in app config. Store credentials are encrypted with Nextcloud's
 | Antivirus | files are scanned on upload while hot |
 | Server-side encryption | not supported, tiering refuses to start. Disable tiering and recall everything before enabling encryption. Switched on anyway, nothing is lost: cold files stay readable and copyable, tiering stops, and `occ nctier:recall --all` brings everything back, versions included. Nextcloud then flags old versions of files written before as encrypted, which they are not, so it cannot read them, cold or not; their content stays intact on disk |
 | End-to-end encryption | works: encrypted files are opaque blobs, excluded by default MIME filter |
-| Group folders | served correctly; not a tiering source in 0.1. A cold file moved into a group folder stays a sparse placeholder. A copy into one is made by the group folder's own wrappers (quota, ACL), which nctier must not bypass: it is a valid placeholder written byte for byte, so it uses its full size on disk. `recall --all` brings them back too |
+| Group folders | served correctly; not a tiering source in 0.1. A cold file moved into a group folder stays a sparse placeholder. A copy into one is made by the group folder's own wrappers (quota, ACL), which nctier must not bypass: it is a valid placeholder written byte for byte, so it uses its full size on disk. Keeping such a file local, "Bring it back now" and `recall --all` bring it back; it then stays local. The sweep checks their index rows like those of home folders |
 | External storages (non-Local) | not touched |
 | Object storage as primary | not supported |
 

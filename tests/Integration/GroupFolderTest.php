@@ -110,6 +110,65 @@ final class GroupFolderTest extends IntegrationTestCase {
 		self::assertSame($content, $this->file($uid, $this->mountPoint . '/copy.jpg')->getContent());
 	}
 
+	/**
+	 * A cold file in a group folder comes back when a member keeps it local,
+	 * like one in a home folder. It then stays local: group folders are no
+	 * tiering source.
+	 */
+	public function testAColdFileInAGroupFolderComesBackWhenKeptLocal(): void {
+		$uid = $this->member();
+		$this->coldFile($uid, 'a.jpg', $content = self::randomContent(300_000));
+		$this->loginAsUser($uid);
+		$this->file($uid, 'a.jpg')->move($this->userFolder($uid)->getPath() . '/' . $this->mountPoint . '/a.jpg');
+		$this->logout();
+		$moved = $this->file($uid, $this->mountPoint . '/a.jpg');
+		$states = Server::get(\OCA\NcTier\Service\FileStateService::class);
+		self::assertSame('cold', $states->describe($moved)['state']);
+
+		$states->setPinned($moved, $uid, true);
+		$queue = Server::get(\OCA\NcTier\Db\RecallQueue::class);
+		self::assertTrue($queue->isQueued($moved->getId()), 'Asked to come back');
+		$this->runJob(\OCA\NcTier\BackgroundJob\RecallJob::class);
+
+		$back = $this->file($uid, $this->mountPoint . '/a.jpg');
+		self::assertNull(Server::get(\OCA\NcTier\Service\PlaceholderProvider::class)->files()->readFromPath($this->physicalPathInGroupFolder($back)), 'Back in the group folder');
+		self::assertSame($content, $back->getContent());
+		self::assertFalse($queue->isQueued($moved->getId()));
+		self::assertSame('cached', $states->describe($back)['state']);
+
+		// Over the cache budget, files in home folders would go cold again.
+		$this->settings->set('cache_budget_mib', '0');
+		try {
+			$this->evictOnly();
+		} finally {
+			$this->settings->set('cache_budget_mib', '20480');
+		}
+		self::assertNull(Server::get(\OCA\NcTier\Service\PlaceholderProvider::class)->files()->readFromPath($this->physicalPathInGroupFolder($back)), 'It stays local');
+	}
+
+	/**
+	 * A copy in a group folder overwritten behind Nextcloud's back, with no
+	 * other placeholder for its object: the sweep checks its index row and
+	 * removes it, instead of keeping it for ever as unverifiable, so the
+	 * file is hot and the object can be collected.
+	 */
+	public function testAColdCopyInAGroupFolderOverwrittenOutsideNextcloudIsHotAfterTheSweep(): void {
+		$uid = $this->member();
+		$this->coldFile($uid, 'a.jpg');
+		$this->loginAsUser($uid);
+		$this->file($uid, 'a.jpg')->copy($this->userFolder($uid)->getPath() . '/' . $this->mountPoint . '/copy.jpg');
+		$copy = $this->file($uid, $this->mountPoint . '/copy.jpg');
+		$this->deletePermanently($uid, 'a.jpg');
+		$index = Server::get(\OCA\NcTier\Db\FileIndex::class);
+		self::assertNotNull($index->get($copy->getId()), 'The copy is indexed as cold');
+
+		file_put_contents($this->physicalPathInGroupFolder($copy), self::randomContent(300_000));
+		[$sweep] = $this->sweepAndCollect();
+
+		self::assertSame(0, $sweep->unverifiedIndexRows);
+		self::assertNull($index->get($copy->getId()), 'Its row is gone');
+	}
+
 	private function member(): string {
 		$uid = $this->createUser();
 		Server::get(IGroupManager::class)->get($this->group)?->addUser(Server::get(IUserManager::class)->get($uid));

@@ -298,7 +298,8 @@ Fix them along with the tests.
 | Sweep incomplete when a directory cannot be read: no deletion | covered | `SweepCompletenessTest::testUnreadableDirectoryMakesTheSweepIncomplete` | |
 | Sweep incomplete when the location of a storage cannot be determined | covered | `SweepCompletenessTest::testStorageOfUnknownLocationMakesTheSweepIncomplete` | |
 | COLD row whose placeholder still exists but the sweep missed its location: sweep incomplete | covered | `SweepCompletenessTest::testPlaceholderTheWalkMissedMakesTheSweepIncomplete` (fault point) | |
-| COLD row outside a home folder: kept, object stays referenced | covered | `SweepCompletenessTest::testIndexRowOutsideEveryHomeFolderKeepsItsObject` | |
+| COLD row of a file nctier cannot read (a storage not of type Local): kept, object stays referenced | covered | `SweepCompletenessTest::testIndexRowOfAFileNctierCannotReadKeepsItsObject` | |
+| COLD row of a file in another storage of type Local: checked, and removed when the file is no placeholder for the object | covered | `SweepCompletenessTest::testIndexRowOfAFileInAnotherLocalStorageIsChecked`, `GroupFolderTest::testAColdCopyInAGroupFolderOverwrittenOutsideNextcloudIsHotAfterTheSweep` | |
 | Sweep covers custom home paths outside the data directory | covered | `SweepCompletenessTest::testHomeOutsideTheDataDirectoryIsSwept` (mocked user backend) | |
 | Sweep covers Local external storage roots | covered | `ExternalStorageTest` | |
 | Sweep follows symlinks with `localstorage.allowsymlinks`, with loop protection | covered | `SweepCompletenessTest::testSweepFollowsSymlinksWhenNextcloudDoesAndSurvivesLoops` | |
@@ -405,6 +406,8 @@ Fix them along with the tests.
 | Chunked upload (WebDAV chunking v2) over a cold file; the old content stays a version | covered | `WebDavTest::testChunkedUploadOverAColdFile` | |
 | A share recipient writes to a shared cold file; the owner keeps the old content as a version | covered | `WebDavTest::testShareRecipientSavesASharedColdFile` | |
 | Group folders serve placeholders that were moved there; the sweep keeps their objects; `recall --all` brings them back | covered | `GroupFolderTest::testColdFileMovedIntoAGroupFolderIsServedAndKeepsItsObject` | |
+| A cold file in a group folder comes back when kept local, and then stays local (no eviction there) | covered | `GroupFolderTest::testAColdFileInAGroupFolderComesBackWhenKeptLocal` | |
+| A cold file in a Local external storage comes back through the recall queue | covered | `ExternalStorageTest::testAColdFileInAnExternalStorageComesBackWhenAskedFor` | |
 | Files flagged as encrypted (end-to-end, server-side left-overs) are never tiered | covered | `LifecycleTest::testFilesMarkedEncryptedAreNeverTiered` | |
 | Server-side encryption enabled after files went cold: tiering stops, also with `--force`, the problem is shown, tiering resumes once it is off | covered | `EnvironmentChecksTest::testTieringStopsWhileServerSideEncryptionIsEnabled` (encryption flag only) | |
 | ... and with the encryption app really enabled: cold files read, copy and keep their old content as a version; tiering stops; `recall --all` brings everything back, versions included. Old versions of files written before encryption cannot be read through Nextcloud, cold or not (Nextcloud flags them encrypted); their content stays intact | covered | `EncryptionTest` in an instance of its own (CI job `encryption`, Nextcloud 31 and 35) | |
