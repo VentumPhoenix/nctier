@@ -706,6 +706,12 @@ admin page, not with `occ nctier:store:test`. Health checks run every 5 minutes;
 store is offline for longer than 30 minutes, administrators are notified; a
 NAS that merely reboots is not worth a message.
 
+A tiering run whose store goes away in the middle stops at the first file
+that finds it gone and opens the breaker, instead of waiting for the same
+timeout with every other file. An upload cut off that way is not deleted on
+the unreachable store; its row stays "uploading" and housekeeping removes it
+once the store is back.
+
 A store that answers but refuses access (a wrong SFTP password or key, a
 wrong S3 secret, a TLS certificate Nextcloud does not trust) is not
 offline: it is reported as a configuration problem and does not trip the

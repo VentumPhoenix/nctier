@@ -15,6 +15,8 @@ final class RunReport {
 	public int $bytes = 0;
 	/** Set when the run did not happen at all (disabled, outside window, locked). */
 	public ?string $notRun = null;
+	/** Why the run ended before it was through, such as the NAS going away */
+	public ?string $stopped = null;
 	/** @var list<string> */
 	public array $errors = [];
 	/** @var list<array{path: string, size: int}> dry-run sample of the largest candidates */
@@ -50,6 +52,7 @@ final class RunReport {
 	public function toArray(): array {
 		return [
 			'notRun' => $this->notRun,
+			'stopped' => $this->stopped,
 			'counts' => $this->counts,
 			'bytes' => $this->bytes,
 			'candidates' => $this->candidates,

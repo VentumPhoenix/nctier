@@ -16,6 +16,7 @@ use OCA\NcTier\Db\ObjectRepository;
 use OCA\NcTier\Placeholder\InvalidPlaceholderException;
 use OCA\NcTier\Store\ObjectPaths;
 use OCA\NcTier\Store\RemoteStore;
+use OCA\NcTier\Store\StoreUnavailableException;
 use OCA\NcTier\Store\UploadSource;
 use OCA\NcTier\Store\VerificationFailedException;
 use OCA\NcTier\Stream\SourceChangedException;
@@ -106,7 +107,11 @@ class UploadService {
 			$this->logger->error('Upload of {path} failed verification: {message}', ['app' => 'nctier', 'path' => $file->node->getPath(), 'message' => $e->getMessage()]);
 			return Outcome::failed('remote verification failed: ' . $e->getMessage());
 		} catch (\Throwable $e) {
-			$this->discard($store, $key, $objectId);
+			// An unreachable store would only time out once more; housekeeping
+			// removes the upload once it is back (state "uploading").
+			if (!$e instanceof StoreUnavailableException) {
+				$this->discard($store, $key, $objectId);
+			}
 			throw $e;
 		}
 

@@ -17,6 +17,11 @@ versions with a suffix such as `-beta.1` are pre-releases.
   turned up again, it could not be restored, because the day of its trash
   was recorded only at the end. That day is now recorded first, and the
   next collection finishes or undoes what was left.
+- When the NAS went away in the middle of a tiering run, the run went on
+  with every remaining file, each waiting for the same timeout, and tried to
+  clean up every cut-off upload on the unreachable NAS as well. The run now
+  stops at the first file that finds the NAS gone, opens the circuit
+  breaker, and leaves the clean-up to the housekeeping once the NAS is back.
 
 ## 0.1.0-beta.3 — 2026-11-29
 

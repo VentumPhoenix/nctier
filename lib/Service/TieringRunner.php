@@ -31,6 +31,9 @@ class TieringRunner {
 	private const LEASE_TTL = 3600;
 	private const PAGE = 200;
 
+	/** Why the store became unreachable during the current run, if it did */
+	private ?string $storeLost = null;
+
 	public function __construct(
 		private readonly Settings $settings,
 		private readonly StoreProvider $stores,
@@ -52,6 +55,7 @@ class TieringRunner {
 	}
 
 	public function runUploads(RunOptions $options): RunReport {
+		$this->storeLost = null;
 		$dryRun = $options->dryRun || $this->settings->mode() === Settings::MODE_DRY_RUN;
 		$gate = $this->gate($options, $dryRun);
 		if ($gate !== null) {
@@ -103,6 +107,10 @@ class TieringRunner {
 						$outcome = $this->safely(fn (): Outcome => $this->uploads->upload($file, $store, $storeId, $throttle, $previews, $minSize), $candidate['path']);
 						$report->count($outcome);
 						$options->say(sprintf('upload %s/%s: %s', $uid, $candidate['path'], $outcome));
+						if ($this->storeLost !== null) {
+							$report->stopped = 'cold storage became unreachable: ' . $this->storeLost;
+							return $report;
+						}
 						$this->locks->renew('tier', self::LEASE_TTL);
 					}
 				} while ($after !== null);
@@ -114,6 +122,7 @@ class TieringRunner {
 	}
 
 	public function runEvictions(RunOptions $options): RunReport {
+		$this->storeLost = null;
 		if ($options->dryRun) {
 			return RunReport::notRun('evictions have no dry run');
 		}
@@ -147,6 +156,10 @@ class TieringRunner {
 					$overBudget -= $row->localSize;
 				}
 				$options->say(sprintf('evict file %d: %s', $row->fileId, $outcome));
+				if ($this->storeLost !== null) {
+					$report->stopped = 'cold storage became unreachable: ' . $this->storeLost;
+					return false;
+				}
 				$this->locks->renew('evict', self::LEASE_TTL);
 				return true;
 			};
@@ -287,6 +300,13 @@ class TieringRunner {
 	private function safely(callable $operation, string $what): Outcome {
 		try {
 			return $operation();
+		} catch (StoreUnavailableException $e) {
+			// The NAS went away during the run: every further file would wait
+			// for the same timeout. Trip the breaker and stop the run.
+			$this->storeLost = $e->getMessage();
+			$this->stores->markDown($e->getMessage());
+			$this->logger->warning('Cold storage became unreachable during a tiering run, which stops: {message}', ['app' => 'nctier', 'message' => $e->getMessage()]);
+			return Outcome::failed('cold storage unreachable: ' . $e->getMessage());
 		} catch (\Throwable $e) {
 			$this->logger->error('Tiering operation failed for {what}', ['app' => 'nctier', 'what' => $what, 'exception' => $e]);
 			return Outcome::failed($e->getMessage());

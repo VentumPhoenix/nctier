@@ -12,6 +12,7 @@ namespace OCA\NcTier\Tests\Integration;
 use OCA\NcTier\Db\FileIndex;
 use OCA\NcTier\Db\FileState;
 use OCA\NcTier\Placeholder\PlaceholderFormat;
+use OCA\NcTier\Service\Outcome;
 use OCA\NcTier\Service\RecallService;
 use OCA\NcTier\Store\StoreConfig;
 use OCP\IDBConnection;
@@ -243,6 +244,61 @@ final class FailureModesTest extends IntegrationTestCase {
 	 * After a failure the circuit breaker makes further requests fail at
 	 * once, without waiting for the NAS; a successful health check closes it.
 	 */
+	/**
+	 * The NAS goes away in the middle of a run: the run stops at the first
+	 * file that finds it gone and trips the breaker, instead of waiting for
+	 * the same timeout with every other file. Uploads and evictions alike.
+	 */
+	public function testARunStopsWhenTheNasGoesAwayInTheMiddle(): void {
+		$uid = $this->createUser();
+		foreach (['a', 'b', 'c'] as $name) {
+			$this->age($this->writeFile($uid, $name . '.jpg', self::randomContent(150_000)));
+		}
+		$runner = Server::get(\OCA\NcTier\Service\TieringRunner::class);
+		$options = new \OCA\NcTier\Service\RunOptions(false, true, $uid);
+
+		\OCA\NcTier\Service\FaultInjector::onNext('upload.before', fn () => $this->takeTheNasAway());
+		try {
+			$uploads = $runner->runUploads($options);
+		} finally {
+			$this->bringTheNasBack();
+		}
+		self::assertSame([Outcome::FAILED => 1], $uploads->counts, 'Only the first file tried');
+		self::assertNotNull($uploads->stopped);
+		self::assertTrue($this->stores->isMarkedDown());
+
+		$this->stores->markUp();
+		$this->uploadOnly();
+		\OCA\NcTier\Service\FaultInjector::onNext('evict.temp_created', fn () => $this->takeTheNasAway());
+		try {
+			$evictions = $runner->runEvictions($options);
+		} finally {
+			$this->bringTheNasBack();
+		}
+		self::assertSame([Outcome::DONE => 1, Outcome::FAILED => 1], $evictions->counts, 'The file after the one that went cold stops the run');
+		self::assertNotNull($evictions->stopped);
+		self::assertTrue($this->stores->isMarkedDown());
+
+		$this->stores->markUp();
+		$this->tier();
+		foreach (['a', 'b', 'c'] as $name) {
+			$this->assertPlaceholder($this->file($uid, $name . '.jpg'));
+		}
+	}
+
+	/** The NAS is gone, and nothing can be created where it was mounted. */
+	private function takeTheNasAway(): void {
+		rename($this->storeDir, $this->storeDir . '.away');
+		touch($this->storeDir);
+	}
+
+	private function bringTheNasBack(): void {
+		if (is_file($this->storeDir)) {
+			unlink($this->storeDir);
+			rename($this->storeDir . '.away', $this->storeDir);
+		}
+	}
+
 	public function testCircuitBreakerOpensOnFailureAndClosesWhenTheNasAnswers(): void {
 		$uid = $this->createUser();
 		$this->coldFile($uid, 'a.jpg', $content = self::randomContent(200_000));

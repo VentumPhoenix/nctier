@@ -79,6 +79,9 @@ class Tier extends Command {
 			$line .= sprintf(' (%.1f MiB)', $report->bytes / 1048576);
 		}
 		$output->writeln($line);
+		if ($report->stopped !== null) {
+			$output->writeln('  <error>Stopped: ' . $report->stopped . '</error>');
+		}
 		if ($report->candidates > 0) {
 			$output->writeln(sprintf('  %d candidates, %.1f MiB. Largest:', $report->candidates, $report->candidateBytes / 1048576));
 			foreach ($report->sample as $item) {

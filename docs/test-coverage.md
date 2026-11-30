@@ -333,6 +333,7 @@ Fix them along with the tests.
 | A ZIP download with cold files while offline is refused with 503 before it starts (also `?accept=zip` of the Files app), never a broken ZIP file; folders and selections without cold files download as always | covered | `WebDavTest::testZipDownloadWhileTheNasIsOfflineFailsBeforeItStarts` | |
 | Tiering, recall, eviction, GC pause and resume | covered | `FailureModesTest::testEverythingThatNeedsTheNasPausesAndResumes` | |
 | Circuit breaker fails fast and closes again after a successful health check | covered | `FailureModesTest::testCircuitBreakerOpensOnFailureAndClosesWhenTheNasAnswers` | |
+| The NAS goes away in the middle of a run: uploads and evictions stop at the first file that finds it gone and open the breaker | covered | `FailureModesTest::testARunStopsWhenTheNasGoesAwayInTheMiddle` | |
 | Offline longer than 30 minutes: administrators notified, not before; withdrawn once back | covered | `NotificationsTest::testOfflineNasIsNotifiedOnlyWhenItStaysOffline` | |
 
 ### Background jobs and notifications
