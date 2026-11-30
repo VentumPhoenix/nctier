@@ -338,12 +338,15 @@ class ObjectRepository {
 
 	/**
 	 * present → trashing, only if every deletion condition still holds in the
-	 * database at this instant.
+	 * database at this instant. The day of the remote trash it goes to is
+	 * recorded now, so that a collection that stops before finishTrashing()
+	 * leaves the object where the next one can find it.
 	 */
-	public function beginTrashing(ObjectRow $object, int $sweepId, int $unreferencedBefore): bool {
+	public function beginTrashing(ObjectRow $object, int $sweepId, int $unreferencedBefore, string $day): bool {
 		$qb = $this->db->getQueryBuilder();
 		return $qb->update(self::TABLE)
 			->set('state', $qb->createNamedParameter(ObjectState::TRASHING, IQueryBuilder::PARAM_INT))
+			->set('trash_day', $qb->createNamedParameter($day))
 			->where($qb->expr()->eq('id', $qb->createNamedParameter($object->id, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('state', $qb->createNamedParameter(ObjectState::PRESENT, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('needs_restore', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
@@ -370,6 +373,7 @@ class ObjectRepository {
 		$qb = $this->db->getQueryBuilder();
 		$qb->update(self::TABLE)
 			->set('state', $qb->createNamedParameter(ObjectState::PRESENT, IQueryBuilder::PARAM_INT))
+			->set('trash_day', $qb->createNamedParameter(null, IQueryBuilder::PARAM_NULL))
 			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('state', $qb->createNamedParameter(ObjectState::TRASHING, IQueryBuilder::PARAM_INT)))
 			->executeStatement();

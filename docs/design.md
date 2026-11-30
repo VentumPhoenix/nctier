@@ -626,6 +626,13 @@ remote trash period (default 30 days). If a sweep ever finds a placeholder for
 a trashed object, the object is restored automatically; this is logged as a
 warning and recorded in the event log.
 
+The day of the trash is recorded when trashing begins (`present → trashing`),
+before the object moves. A collection that stops in between (a crash, a
+timeout) leaves the object "trashing"; collections never overlap, so the next
+one settles it: an object still among the objects is present again, any other
+is trashed on the recorded day, from where it can be restored and is purged
+like any other. The audit counts objects being trashed as known.
+
 ### 9.5 Audit
 
 Weekly, and on demand, the audit lists the store and compares it with the

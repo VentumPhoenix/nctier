@@ -180,6 +180,72 @@ final class GarbageCollectionTest extends IntegrationTestCase {
 		self::assertNotFalse($qb->executeQuery()->fetchOne(), 'The restore is recorded in the event log');
 	}
 
+	/**
+	 * A collection that stops right after moving an object to the remote
+	 * trash, before recording it as trashed (a crash, a timeout), leaves it
+	 * "being trashed". The next collection finds it in the trash of its day:
+	 * a placeholder that turns up again brings it back, as for any trashed
+	 * object.
+	 */
+	public function testTrashingInterruptedAfterTheMoveIsCompletedAndCanBeUndone(): void {
+		$uid = $this->createUser();
+		$content = self::randomContent(300_000);
+		$placeholder = $this->coldFile($uid, 'photo.jpg', $content);
+		$backup = file_get_contents($this->physicalPath($this->file($uid, 'photo.jpg')));
+		$this->deletePermanently($uid, 'photo.jpg');
+		$this->sweepAndCollect();
+		\OCA\NcTier\Service\FaultInjector::onNext('gc.trashed', static function (): void {
+			throw new \RuntimeException('the collection stops here');
+		});
+		usleep(1_100_000);
+		try {
+			Server::get(\OCA\NcTier\Service\Maintenance::class)->sweepAndCollect(true, false);
+			self::fail('The collection was meant to stop');
+		} catch (\RuntimeException $e) {
+			self::assertSame('the collection stops here', $e->getMessage());
+		}
+		self::assertSame(ObjectState::TRASHING, $this->object($placeholder)->state);
+		self::assertFileDoesNotExist($this->objectPath($placeholder), 'Moved to the remote trash');
+
+		// The placeholder comes back from a backup of the server.
+		$userFiles = dirname($this->physicalPathOfFolder($uid)) . '/files';
+		file_put_contents($userFiles . '/restored.jpg', $backup);
+		$this->scanFiles($uid);
+
+		[$sweep, $gc] = $this->sweepAndCollect();
+		self::assertTrue($sweep->isComplete(), (string)$sweep->errorSummary());
+		self::assertSame(1, $gc->restored);
+		self::assertSame(ObjectState::PRESENT, $this->object($placeholder)->state);
+		self::assertFileExists($this->objectPath($placeholder));
+		self::assertSame($content, $this->file($uid, 'restored.jpg')->getContent());
+	}
+
+	/**
+	 * Stopped before the move, the object is still where it was: the audit
+	 * knows it, and the next collection takes it as present again.
+	 */
+	public function testTrashingInterruptedBeforeTheMoveIsUndone(): void {
+		$uid = $this->createUser();
+		$content = self::randomContent(300_000);
+		$placeholder = $this->coldFile($uid, 'a.jpg', $content);
+		$object = $this->object($placeholder);
+		$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+		$qb->update('nctier_objects')
+			->set('state', $qb->createNamedParameter(ObjectState::TRASHING))
+			->set('trash_day', $qb->createNamedParameter(gmdate('Y-m-d')))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($object->id)))
+			->executeStatement();
+
+		$audit = Server::get(AuditService::class)->audit();
+		self::assertSame(0, $audit->unknownObjects, 'An object being trashed is no unknown object');
+
+		$this->sweepAndCollect();
+		self::assertSame(ObjectState::PRESENT, $this->object($placeholder)->state);
+		self::assertNull($this->object($placeholder)->trashDay);
+		self::assertFileExists($this->objectPath($placeholder));
+		self::assertSame($content, $this->file($uid, 'a.jpg')->getContent());
+	}
+
 	public function testAuditFindsMissingObjectsAndSuspendsGarbageCollection(): void {
 		$uid = $this->createUser();
 		$missing = $this->coldFile($uid, 'missing.jpg');

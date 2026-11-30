@@ -93,8 +93,12 @@ class AuditService {
 					$report->affectedFiles[$object->objectKey] = $this->index->describeFilesOf($object->id, self::AFFECTED_FILES);
 				}
 			}
-			foreach ($this->objects->iterateStore($storeId, ObjectState::UPLOADING) as $object) {
-				unset($remote[$object->objectKey]);
+			// Known too: an upload in progress, and an object that a collection
+			// was trashing when it stopped (the next collection settles it).
+			foreach ([ObjectState::UPLOADING, ObjectState::TRASHING] as $state) {
+				foreach ($this->objects->iterateStore($storeId, $state) as $object) {
+					unset($remote[$object->objectKey]);
+				}
 			}
 			$report->unknownObjects = count($remote);
 			$report->unknownSample = array_slice(array_keys($remote), 0, 20);

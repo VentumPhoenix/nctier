@@ -67,6 +67,7 @@ class GarbageCollector {
 		// Bringing an object back from the remote trash is never a deletion:
 		// it happens whatever stops deletions, also with "never delete".
 		if (!$dryRun) {
+			$this->recoverInterruptedTrashing($store, $storeId, $report);
 			$this->restoreFlagged($store, $storeId, $report);
 		}
 
@@ -128,6 +129,44 @@ class GarbageCollector {
 		}
 	}
 
+	/**
+	 * A collection that stopped between marking an object as being trashed
+	 * and recording it as trashed (a crash, a timeout) left it in between.
+	 * Collections never overlap (the caller holds the sweep lease), so every
+	 * such object is left over, and where it is tells what happened: still
+	 * among the objects, the move never took place; otherwise it is in the
+	 * remote trash of the day recorded when trashing began.
+	 */
+	private function recoverInterruptedTrashing(RemoteStore $store, string $storeId, GcReport $report): void {
+		foreach ($this->objects->iterateStore($storeId, ObjectState::TRASHING) as $object) {
+			try {
+				$present = $store->stat($object->objectKey) !== null;
+				if ($present) {
+					$this->objects->abortTrashing($object->id);
+					if ($object->trashDay !== null) {
+						// S3 trashes by copy and delete: a copy may be left in the trash.
+						try {
+							$store->purgeTrashed($object->objectKey, $object->trashDay);
+						} catch (\Throwable) {
+							// Usually nothing is there.
+						}
+					}
+				} elseif ($object->trashDay !== null) {
+					$this->objects->finishTrashing($object->id, $object->trashDay, $this->time->getTime());
+				} else {
+					// Left by a version that recorded the day only at the end.
+					$report->errors[] = 'trashing of ' . $object->objectKey . ' was interrupted; it is in trash/<day>/ on the store';
+					continue;
+				}
+				$this->logger->warning('Garbage collection had stopped while trashing object {key}; it is {state} now', [
+					'app' => 'nctier', 'key' => $object->objectKey, 'state' => $present ? 'present' : 'trashed',
+				]);
+			} catch (\Throwable $e) {
+				$report->errors[] = 'cannot check the interrupted trashing of ' . $object->objectKey . ': ' . $e->getMessage();
+			}
+		}
+	}
+
 	private function trashUnreferenced(RemoteStore $store, string $storeId, SweepReport $sweep, GcPolicy $policy, bool $dryRun, GcReport $report): void {
 		$unreferencedBefore = $sweep->startedAt - $this->settings->gcRetentionDays() * 86400;
 		$day = gmdate('Y-m-d', $this->time->getTime());
@@ -151,7 +190,7 @@ class GarbageCollector {
 
 	private function trashOne(RemoteStore $store, ObjectRow $object, SweepReport $sweep, int $unreferencedBefore, string $day, GcReport $report): void {
 		$this->faults->point('gc.candidate');
-		if (!$this->objects->beginTrashing($object, $sweep->runId, $unreferencedBefore)) {
+		if (!$this->objects->beginTrashing($object, $sweep->runId, $unreferencedBefore, $day)) {
 			return; // referenced again in the meantime
 		}
 		if ($this->index->countReferencingRows($object->id) > 0) {
@@ -166,6 +205,7 @@ class GarbageCollector {
 			$report->errors[] = 'cannot trash ' . $object->objectKey . ': ' . $e->getMessage();
 			return;
 		}
+		$this->faults->point('gc.trashed');
 		$this->objects->finishTrashing($object->id, $day, $this->time->getTime());
 		$this->events->add('trashed', $object->originFileId, $object->id, ['day' => $day, 'size' => $object->size], $this->time->getTime());
 		$report->trashed++;

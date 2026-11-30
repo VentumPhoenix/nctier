@@ -7,6 +7,17 @@
 All notable changes to nctier. Versions follow [Semantic Versioning](https://semver.org/);
 versions with a suffix such as `-beta.1` are pre-releases.
 
+## Unreleased
+
+### Fixed
+
+- A garbage collection that stopped while moving an object to the remote
+  trash (a crash, a timeout) left it "being trashed" for good: it was never
+  purged, the audit reported it as unknown, and if a placeholder for it
+  turned up again, it could not be restored, because the day of its trash
+  was recorded only at the end. That day is now recorded first, and the
+  next collection finishes or undoes what was left.
+
 ## 0.1.0-beta.3 — 2026-11-29
 
 Maintenance beta: the app is the same as in 0.1.0-beta.2; its tests now

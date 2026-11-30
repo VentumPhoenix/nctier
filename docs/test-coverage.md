@@ -293,6 +293,8 @@ Fix them along with the tests.
 | Every condition of the deletion rule is necessary | covered | `GcPolicyTest` | |
 | Placeholder restored from a backup brings its trashed object back | covered | `GarbageCollectionTest::testPlaceholderRestoredFromBackupBringsItsObjectBack` | |
 | ... and the restore is logged and recorded in the event log | covered | `GarbageCollectionTest::testPlaceholderRestoredFromBackupBringsItsObjectBack` | |
+| A collection that stopped after moving an object to the remote trash: the next one finds it in the trash of its day, and a placeholder that turns up brings it back | covered | `GarbageCollectionTest::testTrashingInterruptedAfterTheMoveIsCompletedAndCanBeUndone` (fault point `gc.trashed`) | |
+| A collection that stopped before the move: the audit knows the object, the next collection takes it as present again | covered | `GarbageCollectionTest::testTrashingInterruptedBeforeTheMoveIsUndone` | |
 | Sweep incomplete when a directory cannot be read: no deletion | covered | `SweepCompletenessTest::testUnreadableDirectoryMakesTheSweepIncomplete` | |
 | Sweep incomplete when the location of a storage cannot be determined | covered | `SweepCompletenessTest::testStorageOfUnknownLocationMakesTheSweepIncomplete` | |
 | COLD row whose placeholder still exists but the sweep missed its location: sweep incomplete | covered | `SweepCompletenessTest::testPlaceholderTheWalkMissedMakesTheSweepIncomplete` (fault point) | |
