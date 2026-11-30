@@ -131,6 +131,9 @@ final class ModelBasedTest extends IntegrationTestCase {
 			$this->setNas(true);
 			$this->log[] = 'final check with the NAS online';
 			$this->checkInvariants();
+			if ($this->placeholdersSeen === 0) {
+				$this->makeAFileCold();
+			}
 		} catch (\Throwable $e) {
 			$this->setNas(true);
 			// What differed, for a failed comparison.
@@ -379,7 +382,10 @@ final class ModelBasedTest extends IntegrationTestCase {
 	// ------------------------------------------------------------------
 
 	private function tierStep(): void {
-		$fault = $this->maybeFault('tier');
+		$this->runTiering($this->maybeFault('tier'));
+	}
+
+	private function runTiering(?string $fault): void {
 		$this->log[] = 'tier' . $this->conditions($fault);
 		$this->withUnchangedMetadata(function () use ($fault): void {
 			$runner = Server::get(TieringRunner::class);
@@ -398,6 +404,23 @@ final class ModelBasedTest extends IntegrationTestCase {
 				self::assertSame([], $evictions->errors, 'Eviction errors');
 			}
 		});
+	}
+
+	/**
+	 * A run with the NAS offline whenever a file was old enough moves nothing
+	 * and proves nothing about cold files. It ends with one file made cold,
+	 * with the NAS online and no fault, and every invariant checked again:
+	 * if tiering did not work at all, no run would pass.
+	 */
+	private function makeAFileCold(): void {
+		$path = 'model/cold.jpg';
+		$content = self::randomContent(100_000);
+		$this->age($this->writeFile($this->uid, $path, $content));
+		$this->files[$path] = $content;
+		$this->history[$path] = [hash('sha256', $content) => true];
+		$this->log[] = sprintf('create %s (%d bytes, aged), as no file went cold in the run', $path, strlen($content));
+		$this->runTiering(null);
+		$this->checkInvariants();
 	}
 
 	private function recallStep(): void {
