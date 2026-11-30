@@ -52,6 +52,11 @@ versions with a suffix such as `-beta.1` are pre-releases.
   behind a link were left out by `occ nctier:recall --all`, while its final
   check followed the link, found them and said they were left. It now
   follows links as Nextcloud and the sweep do.
+- Content that a program wrote while nctier was replacing the file is
+  saved next to it and put back. If putting it back failed, the hidden
+  file with the content was kept but reported nowhere. The sweep now
+  reports it, and administrators see it on the admin page and are
+  notified.
 
 ## 0.1.0-beta.3 — 2026-11-29
 

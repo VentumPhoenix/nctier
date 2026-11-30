@@ -117,6 +117,10 @@ final class ConcurrencyTest extends IntegrationTestCase {
 		self::assertFileExists($fresh, 'A recent one may still be in use');
 		self::assertFileExists($restored, 'Content saved from a concurrent writer is never removed automatically');
 		self::assertGreaterThanOrEqual(1, $sweep->tempFilesRemoved);
+		// ... but reported, for an administrator to put back.
+		self::assertContains($restored, $sweep->restored);
+		self::assertArrayHasKey('restored-content', Server::get(\OCA\NcTier\Service\HealthService::class)->problems(false));
+		unlink($restored);
 	}
 
 	/**

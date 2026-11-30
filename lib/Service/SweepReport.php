@@ -26,6 +26,8 @@ final class SweepReport {
 	public array $placeholderSample = [];
 	/** @var list<string> */
 	public array $damaged = [];
+	/** @var list<string> content saved from a concurrent write that could not be put back (never removed) */
+	public array $restored = [];
 	/** @var list<string> */
 	public array $errors = [];
 	/** @var list<Placeholder> internal batch */
@@ -74,6 +76,7 @@ final class SweepReport {
 			'unverifiedIndexRows' => $this->unverifiedIndexRows,
 			'tempFilesRemoved' => $this->tempFilesRemoved,
 			'damaged' => array_slice($this->damaged, 0, 20),
+			'restored' => array_slice($this->restored, 0, 20),
 			'errors' => array_slice($this->errors, 0, 20),
 		];
 	}

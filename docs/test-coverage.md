@@ -207,7 +207,7 @@ Fix them along with the tests.
 | Writer bypassing locks during the swap: its write is put back from the open handle, the file is hot again | covered | `ConcurrencyTest::testWriteAroundTheSwapByAWriterThatIgnoresLocksIsKept` | |
 | Crash at `evict.temp_created`, `evict.before_rename`, `evict.after_rename` | covered | `FailureModesTest::testCrashBeforeSwapLeavesOriginal`, `testCrashAfterSwapIsCompletedLater` | |
 | Stale `.part` files older than 24 h removed by the sweep, younger ones kept | covered | `ConcurrencyTest::testSweepRemovesStaleTemporaryFilesButNeverRestoredContent` | |
-| `.nctier-restore-*` files are never removed automatically | covered | `ConcurrencyTest::testSweepRemovesStaleTemporaryFilesButNeverRestoredContent` | |
+| `.nctier-restore-*` files are never removed automatically, but reported by the sweep and the health check | covered | `ConcurrencyTest::testSweepRemovesStaleTemporaryFilesButNeverRestoredContent`, `PlaceholderFileTest::testRestoredContentIsToldApartFromTemporaryFiles` | |
 | Eviction after the cache TTL, reusing the remote copy | covered | `LifecycleTest::testRecallAndEvictAgainWithoutNewUpload` | |
 | Over the cache budget: least recently used first; only files that still exist count | covered | `LifecycleTest::testOverTheCacheBudgetTheLeastRecentlyUsedLeaveFirst` | |
 

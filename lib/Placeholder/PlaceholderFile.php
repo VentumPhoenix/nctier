@@ -18,6 +18,7 @@ namespace OCA\NcTier\Placeholder;
  */
 final class PlaceholderFile {
 	private const TEMP_PATTERN = '/^\..*\.nctier-[0-9a-f]{12}\.part$/s';
+	private const RESTORE_PATTERN = '/^\..*\.nctier-restore-[0-9a-f]{12}\.part$/s';
 
 	public function __construct(
 		private readonly PlaceholderFormat $format,
@@ -165,6 +166,14 @@ final class PlaceholderFile {
 
 	public static function isTempName(string $name): bool {
 		return preg_match(self::TEMP_PATTERN, $name) === 1;
+	}
+
+	/**
+	 * Content saved from a write while a file was replaced (FileSwap), left
+	 * where it is if it could not be moved back into place.
+	 */
+	public static function isRestoreName(string $name): bool {
+		return preg_match(self::RESTORE_PATTERN, $name) === 1;
 	}
 
 	/**

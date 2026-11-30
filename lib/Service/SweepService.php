@@ -89,6 +89,11 @@ class SweepService {
 				$this->locks->release(self::LEASE);
 			}
 		}
+		if ($report->restored !== []) {
+			$this->logger->critical('Sweep found {count} files of content saved from a write that could not be put back. First: {first}', [
+				'app' => 'nctier', 'count' => count($report->restored), 'first' => $report->restored[0],
+			]);
+		}
 		if ($report->damaged !== []) {
 			$this->logger->critical('Sweep found {count} damaged placeholders; garbage collection stays suspended. First: {first}', [
 				'app' => 'nctier', 'count' => count($report->damaged), 'first' => $report->damaged[0],
@@ -222,6 +227,11 @@ class SweepService {
 				// locks this very process holds on it, and a concurrent write
 				// could then corrupt it.
 				if ($isDataDirectory && $dir === $root) {
+					continue;
+				}
+				if (PlaceholderFile::isRestoreName($name)) {
+					// A user's data, which only an administrator can put back.
+					$report->restored[] = $path;
 					continue;
 				}
 				if (PlaceholderFile::isTempName($name)) {

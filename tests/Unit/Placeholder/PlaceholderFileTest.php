@@ -113,6 +113,19 @@ final class PlaceholderFileTest extends TestCase {
 		self::assertFalse(PlaceholderFile::isTempName('.photo.jpg.nctier-0123456789ab.part.jpg'));
 	}
 
+	/**
+	 * Content saved from a concurrent write is no temporary file, which the
+	 * sweep would remove when old, but a finding to report.
+	 */
+	public function testRestoredContentIsToldApartFromTemporaryFiles(): void {
+		$restored = basename(PlaceholderFile::restorePathFor($this->tempDir() . '/photo.jpg'));
+		self::assertTrue(PlaceholderFile::isRestoreName($restored));
+		self::assertFalse(PlaceholderFile::isTempName($restored));
+		$temp = basename(PlaceholderFile::tempPathFor($this->tempDir() . '/photo.jpg'));
+		self::assertFalse(PlaceholderFile::isRestoreName($temp));
+		self::assertFalse(PlaceholderFile::isRestoreName('photo.jpg.nctier-restore-0123456789ab.part'));
+	}
+
 	public function testLongNamesStayWithinFileNameLimits(): void {
 		$long = $this->tempDir() . '/' . str_repeat('ä', 120) . '.jpg';
 		$temp = PlaceholderFile::tempPathFor($long);

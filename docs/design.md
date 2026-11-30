@@ -588,7 +588,10 @@ is enabled, the sweep follows symlinks with loop protection.
 
 Temporary files of nctier (`.<name>.nctier-<hex>.part`) older than a day are
 removed on the way. Files preserving a concurrent writer's content
-(`.nctier-restore-*`) are never removed automatically.
+(`.nctier-restore-*`) are never removed automatically: they hold user data
+that could not be put back in place. The sweep reports them; the health
+check shows them on the admin page and notifies administrators, who move
+the content into place by hand.
 
 ### 9.3 Deletion rule
 

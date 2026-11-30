@@ -84,6 +84,14 @@ class HealthService {
 					count($damaged) >= 20 ? 'at least 20' : (string)count($damaged), count($damaged) === 1 ? '' : 's', $damaged[0])
 				: 'The last sweep was incomplete (' . ($lastSweep->error ?? 'see log') . '); garbage collection is suspended.';
 		}
+		if ($lastSweep !== null) {
+			$restored = array_values(array_filter((array)($lastSweep->stats['restored'] ?? []), 'is_string'));
+			if ($restored !== []) {
+				$problems['restored-content'] = sprintf('A program wrote to %s while nctier was replacing %s. The written content was saved but could not be put back: '
+					. 'it is in a hidden file next to it, for example %s. Move it into place by hand; nctier never removes it.',
+					count($restored) === 1 ? 'a file' : 'files', count($restored) === 1 ? 'it' : 'them', $restored[0]);
+			}
+		}
 		$lastComplete = $this->runs->last(SweepService::KIND, RunRepository::STATUS_COMPLETE);
 		$hasColdData = $this->objects->countInState($storeId, ObjectState::PRESENT) > 0;
 		if ($hasColdData && ($lastComplete === null || $lastComplete->startedAt < $this->time->getTime() - self::STALE_SWEEP_DAYS * 86400)) {
