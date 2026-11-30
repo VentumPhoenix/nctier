@@ -381,13 +381,4 @@ final class KeepLocalTest extends IntegrationTestCase {
 		self::assertFalse(Server::get(PinRepository::class)->isPinned($file->getId()));
 		self::assertSame(0, Server::get(RecallQueue::class)->attempts($file->getId()));
 	}
-
-	/**
-	 * @param class-string<\OCP\BackgroundJob\IJob> $class
-	 */
-	private function runJob(string $class): void {
-		$job = Server::get($class);
-		$method = new \ReflectionMethod($job, 'run');
-		$method->invoke($job, null);
-	}
 }

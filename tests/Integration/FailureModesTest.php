@@ -323,15 +323,6 @@ final class FailureModesTest extends IntegrationTestCase {
 		self::assertSame($content, file_get_contents($this->physicalPath($this->file($uid, 'a.jpg'))));
 	}
 
-	/**
-	 * @param class-string<\OCP\BackgroundJob\IJob> $class
-	 */
-	private function runJob(string $class): void {
-		$job = Server::get($class);
-		$method = new \ReflectionMethod($job, 'run');
-		$method->invoke($job, null);
-	}
-
 	private function tryRead(string $uid, string $path): ?string {
 		try {
 			$data = $this->file($uid, $path)->getContent();

@@ -198,6 +198,17 @@ abstract class IntegrationTestCase extends TestCase {
 	}
 
 	/**
+	 * Run a background job now, as cron would.
+	 *
+	 * @param class-string<\OCP\BackgroundJob\IJob> $class
+	 */
+	protected function runJob(string $class): void {
+		$job = Server::get($class);
+		// Protected methods are invocable through reflection since PHP 8.1.
+		(new \ReflectionMethod($job, 'run'))->invoke($job, null);
+	}
+
+	/**
 	 * Run occ in its own process, like an administrator would.
 	 */
 	protected function occ(string ...$arguments): string {

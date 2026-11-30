@@ -22,7 +22,6 @@ use OCA\NcTier\Store\Sftp\SftpStore;
 use OCA\NcTier\Store\StoreConfig;
 use OCA\NcTier\Store\StoreException;
 use OCA\NcTier\Store\UploadSource;
-use OCP\BackgroundJob\IJob;
 use OCP\Server;
 
 /**
@@ -332,14 +331,5 @@ final class AdministrationTest extends IntegrationTestCase {
 		self::assertSame('files/Photos/2019/beach.jpg', $mine[0]['path']);
 		self::assertSame(hash('sha256', $content), $mine[0]['sha256']);
 		self::assertFileExists($this->storeDir . '/objects/' . substr($mine[0]['key'], 0, 2) . '/' . substr($mine[0]['key'], 2, 2) . '/' . $mine[0]['key']);
-	}
-
-	/**
-	 * @param class-string<IJob> $class
-	 */
-	private function runJob(string $class): void {
-		$job = Server::get($class);
-		// Protected methods are invocable through reflection since PHP 8.1.
-		(new \ReflectionMethod($job, 'run'))->invoke($job, null);
 	}
 }

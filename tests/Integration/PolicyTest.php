@@ -420,13 +420,4 @@ final class PolicyTest extends IntegrationTestCase {
 		$this->groups[] = $gid;
 		return $gid;
 	}
-
-	/**
-	 * @param class-string<\OCP\BackgroundJob\IJob> $class
-	 */
-	private function runJob(string $class): void {
-		$job = Server::get($class);
-		$method = new \ReflectionMethod($job, 'run');
-		$method->invoke($job, null);
-	}
 }
