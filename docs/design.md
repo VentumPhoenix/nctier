@@ -757,12 +757,13 @@ problem is resolved.
   again instead of uploading them.
 - **Server lost completely** — the store keeps a daily manifest (path, user,
   size, mtime, SHA-256, object key) of the cold files the index knows,
-  leaving out files changed since they were tiered. `tools/nctier-restore.py`
-  rebuilds a folder tree from a store directory and a manifest. Then it
-  restores every other object on the store under
-  `_unlisted/<owner>/<path at upload>`, from the object's metadata: copies,
-  old versions and trash bin items of cold files have no manifest entry, and
-  neither have files tiered since the last manifest. So no data on the NAS
+  copies of cold files included, leaving out files changed since they were
+  tiered (their size or time on disk differs from the index row, which
+  records both as Nextcloud does). `tools/nctier-restore.py` rebuilds a
+  folder tree from a store directory and a manifest. Then it restores every
+  other object on the store under `_unlisted/<owner>/<path at upload>`, from
+  the object's metadata: old versions and trash bin items of cold files have
+  no manifest entry, and neither have files tiered since the last manifest. So no data on the NAS
   is left behind. The tool runs directly on the NAS for SFTP and local
   stores and needs no Nextcloud.
 - **Accidental deletion** — data stays on the NAS for retention plus the

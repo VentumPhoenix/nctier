@@ -30,6 +30,11 @@ versions with a suffix such as `-beta.1` are pre-releases.
   outside Nextcloud kept its index row for good, so it was still shown as
   cold and its object was never collected. The sweep now checks these rows
   like those of home folders.
+- Copies of cold files were missing from the disaster-recovery manifest:
+  their index row recorded the time of the original rather than the time of
+  the copy, so they looked changed. The restore tool then brought a copy
+  whose original was gone back only under `_unlisted/`, with the original's
+  name. Copies are now listed under their own names.
 
 ## 0.1.0-beta.3 — 2026-11-29
 

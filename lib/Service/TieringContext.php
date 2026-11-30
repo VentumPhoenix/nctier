@@ -179,7 +179,7 @@ class TieringContext {
 			return false;
 		}
 		if ($storage !== null) {
-			$this->rememberCopy($storage, $targetPath, $object->id, $placeholder);
+			$this->rememberCopy($storage, $targetPath, $object->id, $placeholder, $now);
 		}
 		try {
 			$this->container->get(EventLog::class)->add('copy-on-write', null, $object->id, ['target' => basename($targetPhysical)], $now);
@@ -204,9 +204,10 @@ class TieringContext {
 
 	/**
 	 * Copies into versions and the trash bin do not show in the Files app;
-	 * they are left out.
+	 * they are left out. $mtime is the copy's on disk, the time of the copy,
+	 * which Nextcloud records for it too.
 	 */
-	private function rememberCopy(TieringWrapper $storage, string $path, int $objectId, Placeholder $placeholder): void {
+	private function rememberCopy(TieringWrapper $storage, string $path, int $objectId, Placeholder $placeholder, int $mtime): void {
 		if (count($this->newCopies) >= self::MAX_NEW_COPIES) {
 			return;
 		}
@@ -219,7 +220,7 @@ class TieringContext {
 				'path' => $path,
 				'objectId' => $objectId,
 				'size' => $placeholder->size,
-				'mtime' => $placeholder->mtime,
+				'mtime' => $mtime,
 			];
 		} catch (\Throwable $e) {
 			$this->logger->debug('Could not remember a copy for the index', ['app' => 'nctier', 'exception' => $e]);

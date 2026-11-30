@@ -59,13 +59,13 @@ final class DisasterRecoveryTest extends IntegrationTestCase {
 		self::assertTrue($files['Photos/2019/Strand am Meer – Überblick.jpg'] === @file_get_contents($restored . 'Photos/2019/Strand am Meer – Überblick.jpg'));
 		self::assertTrue($files['video.mp4'] === @file_get_contents($restored . 'video.mp4'));
 		self::assertSame($mtime, filemtime($restored . 'video.mp4'));
+		self::assertTrue($files['original.jpg'] === @file_get_contents($restored . 'copy.jpg'), 'The copy comes back under its own name');
 		self::assertFileDoesNotExist($restored . 'v.jpg', 'Its current content never went to the NAS; the old one must not take its place');
 		self::assertFileDoesNotExist($restored . 'recent.jpg');
 
 		// Data no manifest entry names comes back too, at the path it had
 		// when it was uploaded.
 		$unlisted = $this->output . '/_unlisted/' . $uid . '/files/';
-		self::assertTrue($files['original.jpg'] === @file_get_contents($unlisted . 'original.jpg'), 'The data of the copy must not be lost');
 		self::assertTrue($oldVersion === @file_get_contents($unlisted . 'v.jpg'), 'The old version must not be lost');
 	}
 }

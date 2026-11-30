@@ -332,4 +332,26 @@ final class AdministrationTest extends IntegrationTestCase {
 		self::assertSame(hash('sha256', $content), $mine[0]['sha256']);
 		self::assertFileExists($this->storeDir . '/objects/' . substr($mine[0]['key'], 0, 2) . '/' . substr($mine[0]['key'], 2, 2) . '/' . $mine[0]['key']);
 	}
+
+	/**
+	 * A copy of a cold file is cold, and the manifest lists it under its own
+	 * name: its index row records the modification time it has on disk,
+	 * which is the time of the copy, as Nextcloud records it.
+	 */
+	public function testManifestListsCopiesOfColdFiles(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'a.jpg');
+		$this->loginAsUser($uid);
+		sleep(1); // so that the copy's time differs from the original's
+		$this->file($uid, 'a.jpg')->copy($this->userFolder($uid)->getPath() . '/copy.jpg');
+		$this->logout();
+		$this->assertPlaceholder($this->file($uid, 'copy.jpg'));
+
+		Server::get(ManifestService::class)->write();
+		$name = trim((string)file_get_contents($this->storeDir . '/manifests/latest.txt'));
+		$lines = array_filter(explode("\n", (string)gzdecode((string)file_get_contents($this->storeDir . '/manifests/' . $name))));
+		$paths = array_column(array_filter(array_map(static fn (string $line): array => json_decode($line, true), $lines), static fn (array $e): bool => $e['owner'] === $uid), 'path');
+		sort($paths);
+		self::assertSame(['files/a.jpg', 'files/copy.jpg'], $paths);
+	}
 }

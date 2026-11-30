@@ -234,8 +234,13 @@ class FileStateService {
 			return false;
 		}
 		if ($row === null || $row->objectId !== $object->id || $row->state !== FileState::COLD) {
+			// The time on disk, as Nextcloud records it: a copy made byte for
+			// byte is newer than the file it copies.
+			$physical = $wrapper->physicalPath($path);
+			clearstatcache(true, $physical);
+			$mtime = @filemtime($physical);
 			$this->index->put((int)$node->getId(), $object->id, FileState::COLD, $wrapper->getCache()->getNumericStorageId(),
-				$placeholder->size, $placeholder->mtime, 0, null, $this->time->getTime());
+				$placeholder->size, $mtime === false ? $placeholder->mtime : $mtime, 0, null, $this->time->getTime());
 		}
 		return true;
 	}

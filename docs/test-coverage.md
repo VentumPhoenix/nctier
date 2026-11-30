@@ -371,8 +371,9 @@ Fix them along with the tests.
 |---|---|---|---|
 | Database lost: sweep rebuilds index and object table | covered | `GarbageCollectionTest::testLostDatabaseRowsAreRebuiltBySweep`, `FailureModesTest::testLostDatabaseIndexIsHarmless` | |
 | Daily manifest lists cold files with key and hash | covered | `AdministrationTest::testManifestListsColdFiles` | |
+| ... and copies of cold files under their own names: their index row has the time on disk, as Nextcloud records it, also for copies made byte for byte into a group folder | covered | `AdministrationTest::testManifestListsCopiesOfColdFiles`, `GroupFolderTest::testColdFileCopiedIntoAGroupFolderStaysAPlaceholder` | |
 | Restore tool: verified restore, trash lookup, corrupt and missing objects, path escapes, foreign directory; objects the manifest does not name restored under `_unlisted/`, verified and kept inside the output | covered | `tools/test_nctier_restore.py` | |
-| Restore tool run on the app's own store and manifest, end to end: cold files at their paths with mtime, changed files left out, copies and old versions under `_unlisted/` | covered | `DisasterRecoveryTest::testRestoreToolRebuildsColdFilesFromWhatTheAppWroteToTheNas` | |
+| Restore tool run on the app's own store and manifest, end to end: cold files at their paths with mtime, a copy whose original is gone under its own name, changed files left out, old versions under `_unlisted/` | covered | `DisasterRecoveryTest::testRestoreToolRebuildsColdFilesFromWhatTheAppWroteToTheNas` | |
 | Manifest on S3 and SFTP stores | covered | `RemoteStorePipelineTest::testPipeline` | |
 | `recall --all` brings every file back, including copies, trash bin and versions, switches tiering off, confirms with a sweep | covered | `RemovalTest::testRecallAllBringsBackEveryFileIncludingTrashBinAndVersions` | |
 | `recall --all` brings back placeholders in external storages of type Local too | covered | `ExternalStorageTest::testRecallAllBringsBackColdFilesInExternalStorages` | |

@@ -101,6 +101,9 @@ final class GroupFolderTest extends IntegrationTestCase {
 		$copy = $this->file($uid, $this->mountPoint . '/copy.jpg');
 		self::assertTrue($this->placeholderInGroupFolder($copy)->sameObjectAs($original), 'Copied as a placeholder, not downloaded');
 		self::assertSame($content, $copy->getContent());
+		$row = Server::get(\OCA\NcTier\Db\FileIndex::class)->get($copy->getId());
+		self::assertNotNull($row, 'Indexed as cold');
+		self::assertSame(filemtime($this->physicalPathInGroupFolder($copy)), $row->localMtime, 'With the time it has on disk, as Nextcloud records it');
 
 		$this->deletePermanently($uid, 'a.jpg');
 		for ($i = 0; $i < 3; $i++) {
