@@ -45,6 +45,9 @@ versions with a suffix such as `-beta.1` are pre-releases.
   its zeros written and used its full size there: Nextcloud moves with
   rename(), which copies every byte between mounts. Such moves now copy
   placeholders sparse and keep their times.
+- Saving the NAS connection on the admin page dropped a timeout set with
+  `occ nctier:store:configure --timeout`, as the page has no field for it.
+  Options the page does not show are now kept.
 
 ## 0.1.0-beta.3 — 2026-11-29
 

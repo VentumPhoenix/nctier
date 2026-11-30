@@ -386,7 +386,7 @@ Fix them along with the tests.
 
 | Scenario | Status | Test or gap | Prio |
 |---|---|---|---|
-| `status`, `saveSettings` validation, `saveStore` keeps and masks secrets | covered | `AdministrationTest::testAdminEndpoints` | |
+| `status`, `saveSettings` validation, `saveStore` keeps and masks secrets and keeps options the page has no field for (a timeout set with occ) | covered | `AdministrationTest::testAdminEndpoints` | |
 | `testStore`, `hostKey`, `keyPair`, `initStore`, `dryRun` endpoints | covered | `AdministrationTest::testStoreEndpointsOfTheAdminPage` | |
 | A non-admin user gets 403 from every endpoint, nothing changes, and without a login nothing is answered | covered | `WebDavTest::testAdminApiIsForAdministratorsOnly` | |
 | Store credentials are stored encrypted, not in plain text | covered | `AdministrationTest::testStoreCredentialsAreEncryptedInTheDatabase` | |

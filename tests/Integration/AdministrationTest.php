@@ -173,12 +173,18 @@ final class AdministrationTest extends IntegrationTestCase {
 		self::assertSame('image/*, *.iso', $this->settings->get('mimetypes', ''));
 
 		// Secrets are kept when the form sends them empty, and never returned.
-		$this->stores->saveConfig(new StoreConfig('sftp', ['host' => 'nas', 'user' => 'u', 'password' => 'secret-1', 'hostKey' => 'SHA256:x']));
+		// Options the page has no field for (a timeout set with occ) stay.
+		$this->stores->saveConfig(new StoreConfig('sftp', ['host' => 'nas', 'user' => 'u', 'password' => 'secret-1', 'hostKey' => 'SHA256:x', 'timeout' => '90']));
 		$response = $controller->saveStore('sftp', ['host' => 'nas2', 'user' => 'u', 'password' => '', 'hostKey' => 'SHA256:x']);
 		self::assertSame(200, $response->getStatus());
 		self::assertSame('secret-1', $this->stores->config()->string('password'));
 		self::assertSame('nas2', $this->stores->config()->string('host'));
+		self::assertSame(90, $this->stores->config()->int('timeout', 30), 'The timeout set with occ');
 		self::assertSame('***', $controller->status()->getData()['store']['options']['password']);
+
+		// Another type of store starts afresh.
+		self::assertSame(200, $controller->saveStore('local', ['path' => '/srv/nas/elsewhere'])->getStatus());
+		self::assertSame(['path' => '/srv/nas/elsewhere'], $this->stores->config()->options);
 	}
 
 	/**

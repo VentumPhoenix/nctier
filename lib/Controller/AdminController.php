@@ -341,6 +341,15 @@ class AdminController extends Controller {
 				$merged[$field] = $value;
 			}
 		}
+		// Options the page has no field for, such as a timeout set with occ,
+		// stay as they are.
+		if ($current !== null && $current->type === $type) {
+			foreach ($current->options as $field => $value) {
+				if (!in_array($field, $fields, true)) {
+					$merged[$field] = $value;
+				}
+			}
+		}
 		return new StoreConfig($type, $merged);
 	}
 }
