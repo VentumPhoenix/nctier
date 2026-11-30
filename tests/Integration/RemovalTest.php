@@ -66,6 +66,37 @@ final class RemovalTest extends IntegrationTestCase {
 		self::assertSame($contentT, $this->file($uid, 't.jpg')->getContent());
 	}
 
+	/**
+	 * With symbolic links allowed (localstorage.allowsymlinks), Nextcloud
+	 * serves and tiers files behind one, also outside every home folder, and
+	 * the sweep follows links: so does recall --all.
+	 */
+	public function testRecallAllFollowsSymbolicLinksWhereNextcloudDoes(): void {
+		$config = Server::get(\OCP\IConfig::class);
+		$config->setSystemValue('localstorage.allowsymlinks', true);
+		$outside = '/srv/nas/linked-' . bin2hex(random_bytes(4));
+		mkdir($outside, 0770, true);
+		try {
+			$uid = $this->createUser();
+			$home = rtrim((string)Server::get(IUserManager::class)->get($uid)?->getHome(), '/');
+			$this->userFolder($uid);
+			symlink($outside, $home . '/files/Linked');
+			$this->scanFiles($uid);
+			$file = $this->writeFile($uid, 'Linked/a.jpg', $content = self::randomContent(300_000));
+			$this->age($file);
+			$this->tier();
+			self::assertNotNull(Server::get(PlaceholderProvider::class)->files()->readFromPath($outside . '/a.jpg'), 'Cold behind the link');
+
+			$tester = new CommandTester(Server::get(Recall::class));
+			self::assertSame(0, $tester->execute(['--all' => true]), $tester->getDisplay());
+			self::assertNull(Server::get(PlaceholderProvider::class)->files()->readFromPath($outside . '/a.jpg'));
+			self::assertTrue($content === file_get_contents($outside . '/a.jpg'), 'Brought back behind the link');
+		} finally {
+			$config->deleteSystemValue('localstorage.allowsymlinks');
+			self::removeTree($outside);
+		}
+	}
+
 	public function testRecallAllRefusesWhenTheDiskCannotHoldEverything(): void {
 		$uid = $this->createUser();
 		$file = $this->writeFile($uid, 'a.jpg', self::randomContent(300_000));

@@ -112,6 +112,10 @@ class RecallEverything {
 	 * @param ?string $storageRoot the storage's root as Nextcloud names it, null for a home
 	 */
 	private function walk(string $start, string $base, string $uid, ?string $storageRoot): void {
+		// Symbolic links are followed where Nextcloud follows them, as the
+		// sweep does: then a file behind one can be cold too.
+		$followSymlinks = $this->config->getSystemValueBool('localstorage.allowsymlinks', false);
+		$visited = [(string)realpath($start) => true];
 		$stack = [$start];
 		while ($stack !== []) {
 			$dir = array_pop($stack);
@@ -119,12 +123,17 @@ class RecallEverything {
 				if ($name === '.' || $name === '..' || PlaceholderFile::isTempName($name)) {
 					continue;
 				}
+				// Paths go through the link, as Nextcloud's do.
 				$path = $dir . '/' . $name;
-				if (is_link($path)) {
+				if (is_link($path) && !$followSymlinks) {
 					continue;
 				}
 				if (is_dir($path)) {
-					$stack[] = $path;
+					$real = realpath($path);
+					if ($real !== false && !isset($visited[$real])) {
+						$visited[$real] = true;
+						$stack[] = $path;
+					}
 				} elseif (is_file($path) && (int)@filesize($path) >= PlaceholderFormat::MIN_FILE_SIZE) {
 					$this->inspect($path, $base, $uid, $storageRoot);
 				}
@@ -133,10 +142,12 @@ class RecallEverything {
 	}
 
 	private function inspect(string $path, string $base, string $uid, ?string $storageRoot): void {
-		if (isset($this->seen[$path])) {
+		// Once, however many links lead to it.
+		$physical = realpath($path);
+		if ($physical === false || isset($this->seen[$physical])) {
 			return;
 		}
-		$this->seen[$path] = true;
+		$this->seen[$physical] = true;
 		try {
 			$placeholder = $this->placeholders->files()->readFromPath($path);
 		} catch (InvalidPlaceholderException $e) {
@@ -144,7 +155,7 @@ class RecallEverything {
 			return;
 		}
 		if ($placeholder !== null) {
-			$this->found[] = new ColdFile($uid, substr($path, strlen($base) + 1), $path, $placeholder, $storageRoot);
+			$this->found[] = new ColdFile($uid, substr($path, strlen($base) + 1), $physical, $placeholder, $storageRoot);
 		}
 	}
 

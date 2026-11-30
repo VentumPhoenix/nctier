@@ -379,6 +379,7 @@ Fix them along with the tests.
 | Manifest on S3 and SFTP stores | covered | `RemoteStorePipelineTest::testPipeline` | |
 | `recall --all` brings every file back, including copies, trash bin and versions, switches tiering off, confirms with a sweep | covered | `RemovalTest::testRecallAllBringsBackEveryFileIncludingTrashBinAndVersions` | |
 | `recall --all` brings back placeholders in external storages of type Local too | covered | `ExternalStorageTest::testRecallAllBringsBackColdFilesInExternalStorages` | |
+| `recall --all` follows symbolic links where Nextcloud and the sweep do (`localstorage.allowsymlinks`), also out of every home folder, and brings back each file once | covered | `RemovalTest::testRecallAllFollowsSymbolicLinksWhereNextcloudDoes` | |
 | App disabled with cold files: notice instead of content, listing unchanged, `files:scan` keeps everything | covered | `WebDavTest::testDisablingTheAppWithColdFilesLosesNothing` | |
 | App enabled again: cold files open again | covered | `WebDavTest::testDisablingTheAppWithColdFilesLosesNothing` | |
 
