@@ -133,9 +133,11 @@ final class ModelBasedTest extends IntegrationTestCase {
 			$this->checkInvariants();
 		} catch (\Throwable $e) {
 			$this->setNas(true);
+			// What differed, for a failed comparison.
+			$diff = $e instanceof \PHPUnit\Framework\ExpectationFailedException ? (string)$e->getComparisonFailure()?->getDiff() : '';
 			self::fail(sprintf(
-				"Seed %d, step %d: %s: %s\nReplay: NCTIER_MODEL_SEED=%d dev/test-integration.sh --filter ModelBasedTest\nLast steps:\n  %s\n%s",
-				$seed, $step, get_class($e), $e->getMessage(), $seed, implode("\n  ", array_slice($this->log, -40)), $e->getTraceAsString(),
+				"Seed %d, step %d: %s: %s%s\nReplay: NCTIER_MODEL_SEED=%d dev/test-integration.sh --filter ModelBasedTest\nLast steps:\n  %s\n%s",
+				$seed, $step, get_class($e), $e->getMessage(), $diff, $seed, implode("\n  ", array_slice($this->log, -40)), $e->getTraceAsString(),
 			));
 		}
 		self::assertGreaterThan(0, $this->placeholdersSeen, 'The run never produced a cold file (seed ' . $seed . ')');
