@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-All 233 scenarios below are covered. The §14 table only refers back to
+All 243 scenarios below are covered. The §14 table only refers back to
 rows elsewhere and is not counted.
 
 ## Read this first
