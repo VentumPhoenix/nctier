@@ -79,8 +79,11 @@ final class RemovalTest extends IntegrationTestCase {
 		try {
 			$uid = $this->createUser();
 			$home = rtrim((string)Server::get(IUserManager::class)->get($uid)?->getHome(), '/');
-			$this->userFolder($uid);
-			symlink($outside, $home . '/files/Linked');
+			// The home folder of a new user exists only once it is used.
+			if (!is_dir($home . '/files')) {
+				mkdir($home . '/files', 0770, true);
+			}
+			self::assertTrue(symlink($outside, $home . '/files/Linked'));
 			$this->scanFiles($uid);
 			$file = $this->writeFile($uid, 'Linked/a.jpg', $content = self::randomContent(300_000));
 			$this->age($file);
