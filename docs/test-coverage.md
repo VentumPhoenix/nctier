@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-All 249 scenarios below are covered. The §14 table only refers back to
+All 250 scenarios below are covered. The §14 table only refers back to
 rows elsewhere and is not counted.
 
 ## Read this first
@@ -138,6 +138,7 @@ Fix them along with the tests.
 | SFTP connection drops in the middle of an upload (no object left) or a read (fails short, not taken for damage, next read works) | covered | `StoreContractTest::testSftpConnectionDropInTheMiddleOfATransfer` (dropping TCP proxy) | |
 | SFTP with phpseclib 2 (Nextcloud 31) and phpseclib 3 (later), which throws where version 2 returned false: the whole contract, drops and wrong credentials behave the same | covered | `StoreContractTest`, `RemoteStorePipelineTest` on Nextcloud 31 and 35 | |
 | SFTP reads with many requests in flight: byte for byte over several rounds, after a jump into the middle, and the connection works for other operations after a read that stopped early | covered | `StoreContractTest::testUploadVerifyAndRead` (2.5 MB, jump, then delete), `testSftpConnectionDropInTheMiddleOfATransfer` (3 MB read again after the drop), `RemoteStorePipelineTest::testPipeline` | |
+| SFTP read that times out with requests outstanding: the connection is closed, and the next read on the same store connects anew (the SFTP subsystem started before the stream's own packets) and gets the bytes of its own file | covered | `StoreContractTest::testSftpReadAfterOneThatTimedOutGetsItsOwnBytes` (proxy that holds back the requests for longer than the timeout) | |
 | S3 with TLS verification on: an untrusted certificate is refused as a configuration error, a CA imported into Nextcloud is honoured, verification can be switched off | covered | `StoreContractTest::testS3OverHttpsUsesNextcloudsTrustedCertificates` (Caddy with its own CA in front of RustFS) | |
 | S3 buckets with SSE-KMS or SSE-C, whose ETag is no MD5: refused with the reason, not as a damaged upload; the object is deleted again | covered | `StoreContractTest::testS3BucketsThatReturnNoMd5AsETagAreRefusedWithTheReason` (answers of S3 simulated) | |
 | SFTP verification setting forced to remote hash or read-back | covered | `StoreContractTest::testSftpVerificationModeCanBeForced` | |

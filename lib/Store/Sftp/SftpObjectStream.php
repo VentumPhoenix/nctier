@@ -19,7 +19,8 @@ namespace OCA\NcTier\Store\Sftp;
  * bytes after opening (a video player that jumps) come quickly, and doubles
  * them while the reading goes on. Every answer is read before a call returns,
  * so no request is left outstanding between calls, and the SFTP connection
- * can be used for other operations in between.
+ * can be used for other operations in between. A failure that leaves answers
+ * unread closes the connection (abandon()).
  *
  * Sends the SSH_FXP packets itself (SftpSession), the same way Nextcloud's
  * own OCA\Files_External\Lib\Storage\SFTPReadStream does.
@@ -73,10 +74,15 @@ final class SftpObjectStream {
 
 		$packet = pack('Na*N2', strlen($remote), $remote, NET_SFTP_OPEN_READ, 0);
 		if (!$this->sftp->sendPacket(NET_SFTP_OPEN, $packet)) {
+			$this->abandon();
 			return false;
 		}
 		$response = $this->sftp->receivePacket();
-		if ($response === false || $this->sftp->packetType() !== NET_SFTP_HANDLE) {
+		if ($response === false) {
+			$this->abandon();
+			return false;
+		}
+		if ($this->sftp->packetType() !== NET_SFTP_HANDLE) {
 			return false;
 		}
 		$this->handle = substr($response, 4);
@@ -128,24 +134,22 @@ final class SftpObjectStream {
 	 * the data ends.
 	 */
 	private function fetch(): ?string {
-		$sent = 0;
-		for ($i = 0; $i < $this->window; $i++) {
+		$window = $this->window;
+		for ($i = 0; $i < $window; $i++) {
 			$offset = $this->position + $i * self::CHUNK;
 			$packet = pack('Na*N3', strlen($this->handle), $this->handle, intdiv($offset, 4294967296), $offset % 4294967296, self::CHUNK);
 			if (!$this->sftp->sendPacket(NET_SFTP_READ, $packet, $i + 1)) {
-				break;
+				$this->abandon();
+				return null;
 			}
-			$sent++;
-		}
-		if ($sent === 0) {
-			return null;
 		}
 		$data = '';
 		$usable = true;
 		$end = false;
-		for ($i = 0; $i < $sent; $i++) {
+		for ($i = 0; $i < $window; $i++) {
 			$response = $this->sftp->receivePacket($i + 1);
 			if ($response === false) {
+				$this->abandon();
 				return null;
 			}
 			if (!$usable) {
@@ -172,5 +176,17 @@ final class SftpObjectStream {
 			return '';
 		}
 		return null;
+	}
+
+	/**
+	 * After a timeout or a failure with requests outstanding, the session no
+	 * longer knows which answers are still on their way: one could be taken
+	 * for the answer to a later request with the same number, and its bytes
+	 * for those of another file. So the connection is closed, and the store
+	 * opens a new one for whatever comes next.
+	 */
+	private function abandon(): void {
+		$this->handle = '';
+		$this->sftp->disconnect();
 	}
 }

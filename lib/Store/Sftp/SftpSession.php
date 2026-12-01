@@ -24,6 +24,8 @@ final class SftpSession {
 	public const SOURCE_CALLBACK = 16;
 
 	private ?\Throwable $lastFailure = null;
+	/** Whether phpseclib has started the SFTP subsystem (see sendPacket()) */
+	private bool $started = false;
 
 	private function __construct(
 		private readonly object $sftp,
@@ -190,6 +192,15 @@ final class SftpSession {
 	 * @param int $requestId tells the answers of requests in flight at once apart
 	 */
 	public function sendPacket(int $type, string $data, int $requestId = 1): bool {
+		// phpseclib starts the SFTP subsystem with the first of its own calls.
+		// A packet sent past it before then finds no SFTP channel, and is
+		// never answered: after a reconnect, a read can come first.
+		if (!$this->started) {
+			if ($this->pwd() === false) {
+				return false;
+			}
+			$this->started = true;
+		}
 		return $this->guard(function () use ($type, $data, $requestId) {
 			if (!$this->version3) {
 				return $this->sftp->_send_sftp_packet($type, $data, $requestId);

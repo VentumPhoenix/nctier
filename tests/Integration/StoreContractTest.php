@@ -455,6 +455,61 @@ final class StoreContractTest extends TestCase {
 		}
 	}
 
+	/**
+	 * The NAS takes no requests in the middle of a read for longer than the
+	 * timeout, then goes on. The read fails. The answers still on their way
+	 * must not be taken for those of the next read on the same store, which
+	 * gets the bytes of its own file.
+	 */
+	public function testSftpReadAfterOneThatTimedOutGetsItsOwnBytes(): void {
+		[$host, $port, $user, $password] = self::SFTP_SHELL;
+		$root = 'contract-' . bin2hex(random_bytes(5));
+		$fingerprint = SftpStore::probeHostKey($host, $port, 10);
+		$direct = new SftpStore($host, $port, $user, $password, '', $fingerprint, $root, 'auto', 10);
+		$direct->initializeLayout();
+		$objects = [];
+		foreach (['stalls', 'next'] as $name) {
+			[$path, $content] = $this->localFile(3_000_000);
+			$key = ObjectPaths::newKey();
+			$objects[$name] = [$key, $content, $direct->upload($key, new UploadSource($path, strlen($content)))->sha256];
+		}
+
+		$proxyPort = random_int(40000, 49000);
+		$proxy = proc_open([PHP_BINARY, __DIR__ . '/Support/drop-proxy.php', (string)$proxyPort, $host, (string)$port, 'stall', '1000000', '6'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+		self::assertIsResource($proxy);
+		self::assertSame("ready\n", fgets($pipes[1]));
+		try {
+			$stalling = new SftpStore('127.0.0.1', $proxyPort, $user, $password, '', $fingerprint, $root, 'auto', 3);
+			[$key, $content, $sha256] = $objects['stalls'];
+			$error = null;
+			$stream = ObjectReadStream::open($stalling->rangeReader($key), strlen($content), $sha256, static function (string $message, ?\Throwable $previous) use (&$error): void {
+				$error = $previous ?? new \RuntimeException($message);
+			});
+			$received = '';
+			while (!feof($stream) && is_string($chunk = @fread($stream, 65536)) && $chunk !== '') {
+				$received .= $chunk;
+			}
+			fclose($stream);
+			self::assertLessThan(strlen($content), strlen($received), 'The read that hung fails');
+			self::assertNotNull($error);
+			// The held-back answers arrive.
+			sleep(5);
+
+			[$key, $content, $sha256] = $objects['next'];
+			$next = ObjectReadStream::open($stalling->rangeReader($key), strlen($content), $sha256);
+			self::assertSame(hash('sha256', $content), hash('sha256', (string)stream_get_contents($next)), 'The next read gets the bytes of its own file');
+			fclose($next);
+		} finally {
+			// Logs out while the proxy is still there to pass that on.
+			$stalling = null;
+			proc_terminate($proxy);
+			proc_close($proxy);
+			foreach ($objects as [$key]) {
+				$direct->deleteUnreferenced($key);
+			}
+		}
+	}
+
 	private function assertRefusedAsWrongCredentials(RemoteStore $store): void {
 		try {
 			$store->ping();

@@ -246,7 +246,10 @@ milliseconds, so on SFTP the stream sends many read requests of 32 KiB at
 once, as OpenSSH's `sftp` does: 8 after opening or a jump, so that the first
 bytes come quickly, then twice as many each time up to 64, which is 2 MiB per
 round trip. It reads every answer before it returns data, so no request is
-outstanding when the connection is used for something else.
+outstanding when the connection is used for something else. After a timeout
+or a failure with requests outstanding, it closes the connection: an answer
+still on its way could otherwise be taken for that of a later request, and
+its bytes for those of another file. The next operation connects anew.
 
 When a file is read sequentially from start to end, the stream hashes the
 data and holds back the final chunk until the SHA-256 matches the
@@ -274,7 +277,9 @@ bundles phpseclib 2 (namespace `phpseclib`), later releases phpseclib 3
 (namespace `phpseclib3`), which throws exceptions where version 2 returned
 false. `SftpSession` hides the difference: it gives the SFTP store the
 behaviour of version 2 with either, so a dropped connection is an offline
-NAS with both.
+NAS with both. The read stream sends its own SFTP packets (§5.5); phpseclib
+starts its SFTP subsystem only with the first of its own calls, so
+`SftpSession` starts it before the first such packet of a connection.
 
 The test suite runs against an OpenSSH server with shell access, a chrooted
 SFTP-only server, and RustFS as the S3-compatible server. MinIO no longer

@@ -40,6 +40,16 @@ versions with a suffix such as `-beta.1` are pre-releases.
   tiering and garbage collection paused until the next audit, a week later,
   and administrators were told that data was missing on the NAS. The audit
   now asks for such an object directly before it counts as missing.
+- After the connection to an SFTP NAS was set up anew, for example after
+  it had dropped, a read that came first was never answered and failed
+  after the timeout: phpseclib starts its SFTP subsystem only with its own
+  first call, and the read stream sends its own packets. It is now started
+  first.
+- A read from an SFTP NAS that timed out left the answers to its requests
+  on the connection. The next read on it failed, or took them for its own
+  and delivered bytes of another file, which the check of the hash then
+  took for damage. Such a connection is now closed, and the next read
+  opens a new one.
 
 ## 0.1.0-beta.4 — 2026-11-30
 
