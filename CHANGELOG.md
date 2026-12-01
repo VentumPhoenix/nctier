@@ -26,6 +26,13 @@ versions with a suffix such as `-beta.1` are pre-releases.
   audit, those checked longest ago first. An object with other content
   counts as missing, as one that is gone.
 
+### Security
+
+- Directories nctier creates on an SFTP NAS are now for the NAS user only
+  (mode 700). Before, every user of the NAS could read the cold files, and
+  their names in the manifest and the metadata. Directories that exist keep
+  their mode: `chmod -R go= <dataset>` (see the admin guide).
+
 ### Fixed
 
 - An SFTP NAS had the connection timeout, 30 seconds by default, to hash a

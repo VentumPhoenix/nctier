@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-All 252 scenarios below are covered. The §14 table only refers back to
+All 253 scenarios below are covered. The §14 table only refers back to
 rows elsewhere and is not counted.
 
 ## Read this first
@@ -150,6 +150,7 @@ Fix them along with the tests.
 | NAS moved: configuration points at the existing store again, marker matches, everything resumes | covered | `StoreOwnershipTest::testNasAtANewAddressIsTakenBackByItsMarker` | |
 | Marker removed or changed on the NAS while in use: tiering and GC stop, `store-identity` problem, everything resumes once it matches again | covered | `StoreOwnershipTest::testChangedMarkerStopsTieringAndDeletion` | |
 | Path traversal in object keys rejected | covered | `LocalDirStoreTest::testPathTraversalIsRejected` | |
+| Directories nctier creates on an SFTP NAS are for the NAS user only (mode 700) | covered | `StoreContractTest::testSftpDirectoriesAreOnlyForTheNasUser` | |
 
 ## §6 Storage wrapper
 

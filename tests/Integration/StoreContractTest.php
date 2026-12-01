@@ -322,6 +322,31 @@ final class StoreContractTest extends TestCase {
 		self::assertNull($remote->stat($key));
 	}
 
+	/**
+	 * What nctier writes to an SFTP NAS are users' files, and names of them:
+	 * other users of the NAS must not look in.
+	 */
+	public function testSftpDirectoriesAreOnlyForTheNasUser(): void {
+		[$host, $port, $user, $password] = self::SFTP_SHELL;
+		$root = 'contract-' . bin2hex(random_bytes(5));
+		$store = new SftpStore($host, $port, $user, $password, '', SftpStore::probeHostKey($host, $port, 10), $root, 'auto', 10);
+		$store->initializeLayout();
+		[$path, $content] = $this->localFile(10_000);
+		$key = ObjectPaths::newKey();
+		$store->upload($key, new UploadSource($path, strlen($content)));
+		$sftp = SftpClient::connect($host, $port);
+		self::assertTrue($sftp->login($user, $password));
+		try {
+			foreach ([$root, $root . '/objects', dirname($root . '/' . ObjectPaths::object($key)), $root . '/tmp', $root . '/trash', $root . '/manifests'] as $dir) {
+				$stat = $sftp->stat($dir);
+				self::assertIsArray($stat, $dir);
+				self::assertSame('700', decoct($stat['permissions'] & 0777), $dir);
+			}
+		} finally {
+			$store->deleteUnreferenced($key);
+		}
+	}
+
 	public function testSftpRefusesUnknownHostKey(): void {
 		[$host, $port, $user, $password] = self::SFTP_SHELL;
 		$store = new SftpStore($host, $port, $user, $password, '', 'SHA256:not-the-right-key', 'store-' . bin2hex(random_bytes(4)), 'auto', 10);

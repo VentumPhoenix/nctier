@@ -449,7 +449,9 @@ final class SftpStore implements RemoteStore {
 			return;
 		}
 		$sftp = $this->connection();
-		if (!$sftp->isDir($dir) && !$sftp->mkdir($dir, -1, true) && !$sftp->isDir($dir)) {
+		// Only the NAS user may look in: the objects are users' files, and the
+		// manifest and the metadata name them.
+		if (!$sftp->isDir($dir) && !$sftp->mkdir($dir, 0700, true) && !$sftp->isDir($dir)) {
 			$this->assertConnected();
 			throw new StoreException('Cannot create directory ' . $dir . ': ' . $this->lastError());
 		}
