@@ -23,8 +23,9 @@ class StoreConfigure extends Command {
 		'host' => ['host', 'sftp: host name or IP'],
 		'port' => ['port', 'sftp: port (default 22)'],
 		'user' => ['user', 'sftp: user name'],
-		'password' => ['password', 'sftp: password'],
-		'private-key-file' => ['privateKey', 'sftp: file with the private key (PEM)'],
+		'password' => ['password', 'sftp: password (better --password-file: see there)'],
+		'password-file' => ['password', 'sftp: file with the password, - for standard input; unlike --password, it leaves the password out of the process list, the shell history and Nextcloud\'s audit log'],
+		'private-key-file' => ['privateKey', 'sftp: file with the private key (PEM), - for standard input'],
 		'host-key' => ['hostKey', 'sftp: expected host key fingerprint (SHA256:…)'],
 		'root' => ['root', 'sftp: directory on the server'],
 		'verify' => ['verify', 'sftp: auto|remote-hash|read-back'],
@@ -33,11 +34,15 @@ class StoreConfigure extends Command {
 		'bucket' => ['bucket', 's3: bucket'],
 		'prefix' => ['prefix', 's3: key prefix inside the bucket'],
 		'access-key' => ['accessKey', 's3: access key'],
-		'secret-key' => ['secretKey', 's3: secret key'],
+		'secret-key' => ['secretKey', 's3: secret key (better --secret-key-file: see there)'],
+		'secret-key-file' => ['secretKey', 's3: file with the secret key, - for standard input; unlike --secret-key, it leaves the key out of the process list, the shell history and Nextcloud\'s audit log'],
 		'path-style' => ['pathStyle', 's3: path-style addressing (yes/no, default yes)'],
 		'verify-tls' => ['verifyTls', 's3: verify TLS certificates (yes/no, default yes)'],
 		'timeout' => ['timeout', 'network timeout in seconds (default 30)'],
 	];
+	/** Secrets given on the command line, and the options that read them from a file instead */
+	private const SECRETS = ['password' => 'password-file', 'secret-key' => 'secret-key-file'];
+	private const FILES = ['password-file', 'private-key-file', 'secret-key-file'];
 
 	public function __construct(
 		private readonly StoreProvider $stores,
@@ -67,18 +72,31 @@ class StoreConfigure extends Command {
 			$output->writeln('<error>--type must be one of: ' . implode(', ', StoreConfig::TYPES) . '</error>');
 			return 1;
 		}
+		foreach (self::SECRETS as $secret => $file) {
+			if ($input->getOption($secret) !== null && $input->getOption($file) !== null) {
+				$output->writeln('<error>Give either --' . $secret . ' or --' . $file . '</error>');
+				return 1;
+			}
+		}
 		$options = $base;
 		foreach (self::OPTIONS as $name => [$key]) {
 			$value = $input->getOption($name);
 			if ($value === null) {
 				continue;
 			}
-			if ($key === 'privateKey') {
-				$value = @file_get_contents((string)$value);
+			if (in_array($name, self::FILES, true)) {
+				$value = @file_get_contents($value === '-' ? 'php://stdin' : (string)$value);
 				if ($value === false) {
-					$output->writeln('<error>Cannot read the private key file</error>');
+					$output->writeln('<error>Cannot read --' . $name . '</error>');
 					return 1;
 				}
+				if ($key !== 'privateKey') {
+					// What echo writes to a file ends in a line break, which is
+					// no part of the secret.
+					$value = rtrim($value, "\r\n");
+				}
+			} elseif (isset(self::SECRETS[$name]) && $value !== '') {
+				$output->writeln('<comment>--' . $name . ' puts the secret into the process list, the shell history and Nextcloud\'s audit log; --' . self::SECRETS[$name] . ' does not</comment>');
 			}
 			$options[$key] = (string)$value;
 		}

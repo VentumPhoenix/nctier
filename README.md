@@ -130,7 +130,7 @@ set up under **Administration settings → Cold storage (Beta)**:
 The same is available on the command line:
 
 ```bash
-dev/occ nctier:store:configure --type=sftp --host=… --user=… --password=… --root=nctier
+dev/occ nctier:store:configure --type=sftp --host=… --user=… --password-file=- --root=nctier  # reads the password from standard input
 dev/occ nctier:store:test          # shows the host key fingerprint to confirm
 dev/occ nctier:store:configure --keep --host-key='SHA256:…'
 dev/occ nctier:store:init

@@ -65,6 +65,31 @@ final class CommandsTest extends IntegrationTestCase {
 		self::assertSame(1, $code);
 	}
 
+	/**
+	 * Secrets given on the command line end up in the process list, the
+	 * shell history and Nextcloud's audit log: they can come from a file, or
+	 * from standard input, instead.
+	 */
+	public function testStoreConfigureReadsSecretsFromFiles(): void {
+		$file = tempnam(sys_get_temp_dir(), 'nctier-secret');
+		file_put_contents($file, "very-secret-2\n");
+		try {
+			[$code, $output] = $this->occCommand(StoreConfigure::class, ['--type' => 's3', '--endpoint' => 'https://s3.example', '--bucket' => 'b', '--access-key' => 'a', '--secret-key-file' => $file]);
+			self::assertSame(0, $code, $output);
+			self::assertSame('very-secret-2', $this->stores->config()->string('secretKey'), 'Without the line break the file ends in');
+			self::assertStringNotContainsString('process list', $output);
+
+			[$code, $output] = $this->occCommand(StoreConfigure::class, ['--keep' => true, '--secret-key' => 'x', '--secret-key-file' => $file]);
+			self::assertSame(1, $code, 'Not both at once');
+
+			[$code, $output] = $this->occCommand(StoreConfigure::class, ['--keep' => true, '--secret-key' => 'on-the-command-line']);
+			self::assertSame(0, $code, $output);
+			self::assertStringContainsString('--secret-key-file does not', $output, 'A secret on the command line is pointed out');
+		} finally {
+			unlink($file);
+		}
+	}
+
 	public function testStoreTestMakesARoundTrip(): void {
 		[$code, $output] = $this->occCommand(StoreTest::class);
 		self::assertSame(0, $code, $output);

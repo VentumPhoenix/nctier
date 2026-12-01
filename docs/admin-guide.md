@@ -243,7 +243,7 @@ need it.
 | Command | |
 |---|---|
 | `nctier:status [--output=json]` | state, store, counts, problems |
-| `nctier:store:configure --type=sftp\|s3\|local [options] [--keep]` | set the connection (`--keep` keeps options not given) |
+| `nctier:store:configure --type=sftp\|s3\|local [options] [--keep]` | set the connection (`--keep` keeps options not given); give secrets with `--password-file`, `--secret-key-file` and `--private-key-file` (`-` for standard input), not on the command line |
 | `nctier:store:test` | connection test; shows the host key fingerprint |
 | `nctier:store:init [--adopt]` | initialise the store (`--adopt` an existing one) |
 | `nctier:tier [--dry-run] [--force] [--user=] [--max-files=] [--max-bytes=]` | run tiering now (`--force` outside the time window and mode) |

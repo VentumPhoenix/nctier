@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-All 253 scenarios below are covered. The §14 table only refers back to
+All 254 scenarios below are covered. The §14 table only refers back to
 rows elsewhere and is not counted.
 
 ## Read this first
@@ -366,6 +366,7 @@ Fix them along with the tests.
 |---|---|---|---|
 | `nctier:status`, also `--output=json`, with the problems that need attention | covered | `CommandsTest::testStatusShowsStoreFilesAndProblems` | |
 | `nctier:store:configure`: secrets never printed, `--keep`, unknown types refused | covered | `CommandsTest::testStoreConfigureSavesWithoutShowingSecretsAndKeepsWhatIsNotGiven` | |
+| `nctier:store:configure`: secrets from a file or standard input, not both ways at once; a secret on the command line is pointed out | covered | `CommandsTest::testStoreConfigureReadsSecretsFromFiles` | |
 | `nctier:store:test` | covered | `CommandsTest::testStoreTestMakesARoundTrip` | |
 | `nctier:store:init`, `--adopt` after a lost configuration; never another instance's store | covered | `StoreOwnershipTest::testStoreIsAdoptedAfterTheConfigurationWasLost`, `testAdoptNeverTakesOverTheStoreOfAnotherInstance`, `testNasAtANewAddressIsTakenBackByItsMarker` | |
 | `nctier:tier` with `--dry-run`, `--force`, `--user`, `--max-files`, `--uploads-only`; not run when switched off | covered | `CommandsTest::testTierCommandOptions` (`--max-bytes` at run level in `PolicyTest`) | |

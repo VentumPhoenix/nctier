@@ -32,6 +32,11 @@ versions with a suffix such as `-beta.1` are pre-releases.
   (mode 700). Before, every user of the NAS could read the cold files, and
   their names in the manifest and the metadata. Directories that exist keep
   their mode: `chmod -R go= <dataset>` (see the admin guide).
+- `occ nctier:store:configure` reads the NAS password and the S3 secret key
+  from a file or standard input (`--password-file`, `--secret-key-file`;
+  `--private-key-file` takes `-` too). Given as options, they end up in the
+  process list, the shell history and Nextcloud's audit log, which the
+  command now points out.
 
 ### Fixed
 
