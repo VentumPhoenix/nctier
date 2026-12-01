@@ -114,10 +114,12 @@ class ObjectRepository {
 	}
 
 	/** missing → present, when an audit finds the object again. */
-	public function markFoundAgain(int $id): void {
+	public function markFoundAgain(int $id, int $now): void {
 		$qb = $this->db->getQueryBuilder();
 		$qb->update(self::TABLE)
 			->set('state', $qb->createNamedParameter(ObjectState::PRESENT, IQueryBuilder::PARAM_INT))
+			// It was verified just now: the content checks come to it last.
+			->set('verified_at', $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT))
 			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('state', $qb->createNamedParameter(ObjectState::MISSING, IQueryBuilder::PARAM_INT)))
 			->executeStatement();

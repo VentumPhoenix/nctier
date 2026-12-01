@@ -694,10 +694,10 @@ The audit names the files that need a missing object. There are two ways
 out:
 
 - **The object comes back** (restored from a NAS snapshot, a remount): the
-  next audit finds it intact — the right size, and the right hash where the
-  store can compute it remotely — and everything resumes. An object that
-  was marked missing because its content was wrong stays missing even if
-  its size is right.
+  next audit finds it intact — the right size and the right content, hashed
+  on the store, compared with the MD5 in an S3 listing, or else read back —
+  and everything resumes. An object that was marked missing because its
+  content was wrong stays missing even if its size is right.
 - **The data is lost for good**: the administrator deletes the affected files
   in Nextcloud, including their trash bin items and versions, runs a sweep
   and then `occ nctier:audit --forget-lost`. That marks a missing object as

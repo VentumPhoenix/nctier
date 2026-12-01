@@ -148,13 +148,46 @@ final class RemoteStorePipelineTest extends IntegrationTestCase {
 		$this->assertPlaceholder($this->file($uid, 'a.jpg'));
 	}
 
+	/**
+	 * Where the NAS does not hash objects and its listing shows no MD5 (SFTP
+	 * without a shell), an object marked missing for its content does not
+	 * come back for its size alone: the audit reads it back, and finds it
+	 * again only once its content is right.
+	 */
+	public function testAnObjectMissingForItsContentComesBackOnlyWithTheRightContent(): void {
+		$root = $this->useRemoteStore('sftp-jail');
+		$uid = $this->createUser();
+		$content = self::randomContent(300_000);
+		$this->age($this->writeFile($uid, 'a.jpg', $content));
+		$this->tier();
+		$placeholder = $this->assertPlaceholder($this->file($uid, 'a.jpg'));
+		$objects = Server::get(ObjectRepository::class);
+		$object = $objects->findByKey($placeholder->storeId, $placeholder->objectKey);
+		self::assertNotNull($object);
+		// Changed on the NAS, its size kept, and found so by a read.
+		$other = $content;
+		$other[1000] = chr(ord($other[1000]) ^ 0xff);
+		$this->replaceObject('sftp-jail', $root, $placeholder->objectKey, $other);
+		self::assertTrue($objects->markMissing($object->id));
+
+		$report = Server::get(AuditService::class)->audit();
+		self::assertSame(0, $report->foundAgain, 'Not back for its size alone');
+		self::assertSame(ObjectState::MISSING, $objects->find($object->id)?->state);
+
+		// Restored, for example from a snapshot.
+		$this->replaceObject('sftp-jail', $root, $placeholder->objectKey, $content);
+		$report = Server::get(AuditService::class)->audit();
+		self::assertSame(1, $report->foundAgain, implode("\n", $report->problems));
+		self::assertSame(ObjectState::PRESENT, $objects->find($object->id)?->state);
+	}
+
 	private function replaceObject(string $kind, string $root, string $key, string $data): void {
 		$path = ObjectPaths::object($key);
 		if ($kind === 's3') {
 			$this->s3Client()->putObject(['Bucket' => 'nctier-test', 'Key' => $root . '/' . $path, 'Body' => $data]);
 			return;
 		}
-		$sftp = SftpClient::connect('sftp-shell', 2222);
+		$sftp = $kind === 'sftp-jail' ? SftpClient::connect('sftp-jail', 22) : SftpClient::connect('sftp-shell', 2222);
 		self::assertTrue($sftp->login('nas', 'nas-password'));
 		self::assertTrue($sftp->put($root . '/' . $path, $data));
 	}

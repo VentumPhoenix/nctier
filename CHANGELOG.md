@@ -40,6 +40,12 @@ versions with a suffix such as `-beta.1` are pre-releases.
   tiering and garbage collection paused until the next audit, a week later,
   and administrators were told that data was missing on the NAS. The audit
   now asks for such an object directly before it counts as missing.
+- Where the NAS cannot hash an object (SFTP without a shell) and S3 lists
+  no MD5 for it (objects uploaded in parts), an object marked missing
+  because its content was wrong counted as found again by the next audit if
+  its size was right: tiering and garbage collection resumed, and the next
+  read found the damage again. The audit now reads such an object back
+  before it counts as found.
 - An object in a mounted directory that could not be read just now (no
   read permission, an I/O error) was taken for damaged before an eviction,
   which paused tiering and garbage collection and told administrators that

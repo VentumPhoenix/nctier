@@ -20,6 +20,7 @@ use OCA\NcTier\Store\RemoteStore;
 use OCA\NcTier\Store\StoreException;
 use OCA\NcTier\Store\StoreUnavailableException;
 use OCA\NcTier\Store\VerificationFailedException;
+use OCA\NcTier\Stream\HashingReader;
 use OCP\AppFramework\Utility\ITimeFactory;
 use Psr\Log\LoggerInterface;
 
@@ -110,9 +111,9 @@ class AuditService {
 				}
 				$stat = $remote[$object->objectKey] ?? null;
 				unset($remote[$object->objectKey]);
-				$problem = $stat !== null && self::listedProblem($object, $stat) === null ? $this->intactProblem($store, $object, $deep) : 'still missing';
+				$problem = $stat !== null && self::listedProblem($object, $stat) === null ? $this->intactProblem($store, $object, $stat, $deep) : 'still missing';
 				if ($problem === null) {
-					$this->objects->markFoundAgain($object->id);
+					$this->objects->markFoundAgain($object->id, $this->time->getTime());
 					$report->foundAgain++;
 				} else {
 					$report->problems[] = $object->objectKey . ': ' . $problem;
@@ -152,11 +153,18 @@ class AuditService {
 		if ($stat->size !== $object->size) {
 			return sprintf('%d bytes instead of %d', $stat->size, $object->size);
 		}
-		$md5 = strtolower((string)$stat->etag);
-		if (preg_match('/^[0-9a-f]{32}$/', $md5) === 1 && $object->md5 !== '' && !hash_equals(strtolower($object->md5), $md5)) {
+		if (self::listsMd5($object, $stat) && !hash_equals(strtolower($object->md5), strtolower((string)$stat->etag))) {
 			return 'other content (its MD5 differs)';
 		}
 		return null;
+	}
+
+	/**
+	 * Whether the listing shows the MD5 of the object's content: S3 for an
+	 * object uploaded in one part.
+	 */
+	private static function listsMd5(ObjectRow $object, ObjectStat $stat): bool {
+		return $object->md5 !== '' && preg_match('/^[0-9a-f]{32}$/', strtolower((string)$stat->etag)) === 1;
 	}
 
 	/**
@@ -203,9 +211,15 @@ class AuditService {
 	 * marked missing because its content was wrong must not come back just
 	 * because its size is right.
 	 */
-	private function intactProblem(RemoteStore $store, ObjectRow $object, bool $deep): ?string {
+	private function intactProblem(RemoteStore $store, ObjectRow $object, ObjectStat $stat, bool $deep): ?string {
 		try {
 			$store->verify($object->objectKey, $object->size, $object->sha256, $object->md5, $deep);
+			// Where the store neither hashes it nor lists its MD5 (SFTP without
+			// a shell, S3 for an object uploaded in parts), only reading it back
+			// shows the content, as for an upload there.
+			if (!$deep && !self::listsMd5($object, $stat)) {
+				$this->readBack($store, $object);
+			}
 			return null;
 		} catch (VerificationFailedException $e) {
 			$this->logger->critical('Audit: remote object {key} is back but damaged: {message}', ['app' => 'nctier', 'key' => $object->objectKey, 'message' => $e->getMessage()]);
@@ -215,6 +229,31 @@ class AuditService {
 		} catch (StoreException $e) {
 			// Back only once it is proven intact.
 			return 'present, but not checked (' . $e->getMessage() . ')';
+		}
+	}
+
+	/**
+	 * @throws VerificationFailedException if the content differs
+	 * @throws StoreException if it cannot be read (now)
+	 */
+	private function readBack(RemoteStore $store, ObjectRow $object): void {
+		try {
+			$stream = $store->rangeReader($object->objectKey)->openAt(0);
+			try {
+				$read = HashingReader::hashStream($stream);
+			} finally {
+				fclose($stream);
+			}
+		} catch (StoreException $e) {
+			throw $e;
+		} catch (\RuntimeException $e) {
+			throw new StoreException('Could not read ' . $object->objectKey . ' back: ' . $e->getMessage(), 0, $e);
+		}
+		if ($read['size'] < $object->size) {
+			throw new StoreException('Could not read all of ' . $object->objectKey . ' back');
+		}
+		if ($read['size'] !== $object->size || !hash_equals($object->sha256, $read['sha256'])) {
+			throw new VerificationFailedException('Object ' . $object->objectKey . ' has other content (read back)');
 		}
 	}
 

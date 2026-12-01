@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-All 251 scenarios below are covered. The §14 table only refers back to
+All 252 scenarios below are covered. The §14 table only refers back to
 rows elsewhere and is not counted.
 
 ## Read this first
@@ -316,6 +316,7 @@ Fix them along with the tests.
 | Audit: missing object suspends GC and tiering; found again resumes | covered | `GarbageCollectionTest::testAuditFindsMissingObjectsAndSuspendsGarbageCollection`, `testTieringPausesWhileObjectsAreMissing` | |
 | Audit: object with the wrong size is treated as missing | covered | `SweepCompletenessTest::testAuditTreatsAnObjectOfTheWrongSizeAsMissing` | |
 | Audit: a missing object counts as found again only if it verifies (size, and hash where the store can compute it) | covered | `EvictionTest::testUploadLostDuringTheSettlePeriodKeepsTheFileLocal` ("same size, different bytes") | |
+| Audit: where the store neither hashes an object nor lists its MD5 (SFTP without a shell, S3 for objects uploaded in parts), a missing object is read back before it counts as found again | covered | `RemoteStorePipelineTest::testAnObjectMissingForItsContentComesBackOnlyWithTheRightContent` | |
 | Audit: unknown objects on the store are reported, never deleted | covered | `SweepCompletenessTest::testAuditReportsUnknownObjectsAndNeverDeletesThem` | |
 | Audit: other content of the right size is found without a download (S3 by the MD5 in the listing; SFTP with a shell and local directories by a hash on the store) and counts as missing | covered | `GarbageCollectionTest::testAuditFindsOtherContentOfTheSameSize`, `RemoteStorePipelineTest::testAuditFindsOtherContentOfTheSameSizeOnTheNas` | |
 | Audit: content checks take the objects never checked, then those checked longest ago, first | covered | `GarbageCollectionTest::testContentChecksTakeTheLongestUncheckedFirst` | |
