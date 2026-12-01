@@ -43,6 +43,11 @@ versions with a suffix such as `-beta.1` are pre-releases.
 - The restore tool takes only object keys as nctier makes them: with a
   manipulated manifest, it could copy files from outside the store into its
   output.
+- The browser tests use Playwright 1.65.1; before 1.55.1, Playwright
+  downloaded browsers without checking certificates (the tests use the
+  browsers of the Playwright image). The Files app script is built with
+  esbuild 0.28; the development server of 0.24 answered any website, though
+  nctier only bundles with it.
 
 ### Fixed
 

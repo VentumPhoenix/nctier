@@ -9,7 +9,7 @@ set -euo pipefail
 export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")"
 
-PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.49.1-noble
+PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.65.1-noble
 occ() { docker compose exec -T -u www-data nextcloud php occ "$@"; }
 
 # The welcome wizard would cover the page of a user's first login.

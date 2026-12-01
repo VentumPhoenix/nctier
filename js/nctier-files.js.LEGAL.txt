@@ -24,26 +24,28 @@ escape-html/index.js:
    */
 
 sax/lib/sax.js:
+@nextcloud/files/dist/index.mjs:
   /*! http://mths.be/fromcodepoint v0.1.0 by @mathias */
 
 @nextcloud/event-bus/dist/index.mjs:
+@nextcloud/l10n/dist/chunks/translation-DoG5ZELJ.mjs:
+@nextcloud/l10n/dist/chunks/translation-DoG5ZELJ.mjs:
+@nextcloud/files/dist/index.mjs:
+@nextcloud/files/dist/index.mjs:
+@nextcloud/files/dist/index.mjs:
   /*!
    * SPDX-FileCopyrightText: 2019 Nextcloud GmbH and Nextcloud contributors
    * SPDX-License-Identifier: GPL-3.0-or-later
    */
 
 @nextcloud/router/dist/index.mjs:
+@nextcloud/l10n/dist/index.mjs:
   /*!
    * SPDX-FileCopyrightText: 2025 Nextcloud GmbH and Nextcloud contributors
    * SPDX-License-Identifier: GPL-3.0-or-later
    */
 
 @nextcloud/auth/dist/index.mjs:
-  /*!
-   * SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
-   * SPDX-License-Identifier: GPL-3.0-or-later
-   */
-
 @nextcloud/sharing/dist/public.js:
   /*!
    * SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
@@ -58,50 +60,9 @@ dompurify/dist/purify.es.mjs:
   /*! regenerator-runtime -- Copyright (c) 2014-present, Facebook, Inc. -- license (MIT): https://github.com/babel/babel/blob/main/packages/babel-helpers/LICENSE */
 
 @nextcloud/l10n/dist/chunks/translation-DoG5ZELJ.mjs:
-  /*!
-   * SPDX-FileCopyrightText: 2019 Nextcloud GmbH and Nextcloud contributors
-   * SPDX-License-Identifier: GPL-3.0-or-later
-   */
-
-@nextcloud/l10n/dist/chunks/translation-DoG5ZELJ.mjs:
-  /*!
-   * SPDX-FileCopyrightText: 2022 Nextcloud GmbH and Nextcloud contributors
-   * SPDX-License-Identifier: GPL-3.0-or-later
-   */
-
-@nextcloud/l10n/dist/chunks/translation-DoG5ZELJ.mjs:
-  /*!
-   * SPDX-FileCopyrightText: 2019 Nextcloud GmbH and Nextcloud contributors
-   * SPDX-License-Identifier: GPL-3.0-or-later
-   */
-
 @nextcloud/l10n/dist/index.mjs:
   /*!
    * SPDX-FileCopyrightText: 2022 Nextcloud GmbH and Nextcloud contributors
-   * SPDX-License-Identifier: GPL-3.0-or-later
-   */
-
-@nextcloud/l10n/dist/index.mjs:
-  /*!
-   * SPDX-FileCopyrightText: 2025 Nextcloud GmbH and Nextcloud contributors
-   * SPDX-License-Identifier: GPL-3.0-or-later
-   */
-
-@nextcloud/files/dist/index.mjs:
-  /*!
-   * SPDX-FileCopyrightText: 2019 Nextcloud GmbH and Nextcloud contributors
-   * SPDX-License-Identifier: GPL-3.0-or-later
-   */
-
-@nextcloud/files/dist/index.mjs:
-  /*!
-   * SPDX-FileCopyrightText: 2019 Nextcloud GmbH and Nextcloud contributors
-   * SPDX-License-Identifier: GPL-3.0-or-later
-   */
-
-@nextcloud/files/dist/index.mjs:
-  /*!
-   * SPDX-FileCopyrightText: 2019 Nextcloud GmbH and Nextcloud contributors
    * SPDX-License-Identifier: GPL-3.0-or-later
    */
 
@@ -110,6 +71,3 @@ dompurify/dist/purify.es.mjs:
    * SPDX-FileCopyrightText: 2023 Nextcloud GmbH and Nextcloud contributors
    * SPDX-License-Identifier: AGPL-3.0-or-later
    */
-
-@nextcloud/files/dist/index.mjs:
-  /*! http://mths.be/fromcodepoint v0.1.0 by @mathias */
