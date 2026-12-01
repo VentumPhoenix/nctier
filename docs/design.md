@@ -273,6 +273,39 @@ missing, as in §7.3.
 - **Local directory**: for a NAS mounted into the server (NFS/SMB). Marked as
   advanced, because a hanging mount blocks PHP processes.
 
+### 5.7 Security
+
+The NAS, and whoever administers it, is trusted with the cold files, as the
+server's own disks are with the hot ones: objects are stored as they are,
+unencrypted, since nctier needs server-side encryption switched off. The
+manifest and the `.meta.json` of each object name files and owners, so that
+they can be restored without Nextcloud (§10). What nctier promises:
+
+- **Users reach no other user's data.** Placeholders are signed with an HMAC
+  whose key is derived from the instance's `secret` (§4.2): a user cannot
+  forge one that points at another object. The app's endpoints find files
+  by their id in the folder of the user who asks, and keeping a file local
+  needs the right to change it.
+- **Only the NAS user reads the store.** Directories nctier creates on an
+  SFTP NAS have mode 700, those in a local store 770 (the web server's
+  group). The administrator sets the mode of the store's root.
+- **Nobody between the server and the NAS reads or changes anything.** SFTP
+  checks the pinned host key before it sends credentials; S3 verifies TLS
+  certificates by default. Content is verified by SHA-256 or MD5 on upload,
+  and by SHA-256 on every full read (§5.3, §5.5).
+- **Credentials stay on the server.** They are stored as sensitive app
+  config, which Nextcloud encrypts in the database; the admin page gets them
+  only as `***`. `occ nctier:store:configure` reads them from files or
+  standard input, since options are visible in the process list, the shell
+  history and Nextcloud's audit log.
+- **Changes are recorded.** Nextcloud's audit log (app admin_audit) records
+  every occ command, and nctier adds what an administrator changes on its
+  page: the connection (secrets only by name), the settings, a new key pair,
+  the initialisation of a store.
+- **The restore tool stays in its directories.** It takes only object keys
+  that nctier makes and writes only below its output directory, whatever a
+  manifest says.
+
 Libraries: nctier uses the `aws/aws-sdk-php` and `phpseclib/phpseclib` that
 Nextcloud bundles, behind its own `RemoteStore` interface. Nextcloud 31
 bundles phpseclib 2 (namespace `phpseclib`), later releases phpseclib 3

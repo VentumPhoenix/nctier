@@ -98,6 +98,28 @@ the server. It must be writable by the web server user. A mount that hangs
 blocks every PHP process that touches it, so SFTP or S3 is the better
 choice for a NAS that may go offline.
 
+### Keeping the cold files safe
+
+- **Encryption.** nctier stores cold files on the NAS as Nextcloud stores
+  hot ones on its own disks: unencrypted, as it needs server-side
+  encryption switched off. If the disks of the NAS could fall into other
+  hands, encrypt the dataset (TrueNAS: *Encryption* when you add it).
+- **Access.** Only the nctier user should read the dataset: besides the
+  files, the manifest and the `.meta.json` files name them and their
+  owners. Give it mode 700, for example `chmod 700 /mnt/tank/nctier`; nctier
+  creates its directories in it that way. For a store set up with a release
+  before 0.1.0-beta.5: `chmod -R go= /mnt/tank/nctier`. An S3 bucket must
+  not be public; nctier needs only its own access key.
+- **The way there.** Reach the NAS through a VPN, not over the internet.
+- **Credentials.** The password, key and secret are stored encrypted in
+  Nextcloud's database and never shown again. On the command line, give them
+  as files (`--password-file`, `--secret-key-file`, `--private-key-file`,
+  or `-` for standard input), not as options: those show in the process
+  list, the shell history and Nextcloud's audit log.
+- **Audit log.** With Nextcloud's app *Auditing / Logging* enabled, every
+  `occ` command and every change on nctier's admin page is recorded in its
+  audit log.
+
 ## 4. Setting up nctier
 
 Everything is under **Administration settings → Cold storage (Beta)**. The
