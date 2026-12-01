@@ -17,6 +17,15 @@ versions with a suffix such as `-beta.1` are pre-releases.
   round trip of 40 ms, as behind a VPN, and 6.7 → 44 MiB/s without delay.
   The first bytes after opening or a jump come as quickly as before.
 
+### Added
+
+- The weekly audit checks the content of objects too, not only their size,
+  where that downloads nothing: on S3 by the MD5 that the listing shows for
+  every object uploaded in one part, and where the NAS hashes files itself
+  (SFTP with a shell, a mounted directory) by hashing up to 20 GiB per
+  audit, those checked longest ago first. An object with other content
+  counts as missing, as one that is gone.
+
 ## 0.1.0-beta.4 — 2026-11-30
 
 Fourth beta: fixes from a review of the code, most of them for what happens

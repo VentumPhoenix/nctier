@@ -13,6 +13,7 @@ use OCA\NcTier\Db\ObjectRepository;
 use OCA\NcTier\Db\ObjectState;
 use OCA\NcTier\Placeholder\Placeholder;
 use OCA\NcTier\Service\AuditService;
+use OCA\NcTier\Service\FaultInjector;
 use OCA\NcTier\Service\RecallService;
 use OCA\NcTier\Service\RunOptions;
 use OCA\NcTier\Service\TieringRunner;
@@ -244,6 +245,79 @@ final class GarbageCollectionTest extends IntegrationTestCase {
 		self::assertNull($this->object($placeholder)->trashDay);
 		self::assertFileExists($this->objectPath($placeholder));
 		self::assertSame($content, $this->file($uid, 'a.jpg')->getContent());
+	}
+
+	/**
+	 * Content changed on the NAS that keeps the size: the audit hashes the
+	 * objects where the store can do so without sending them, the longest
+	 * unchecked first, and treats a changed one like a missing one.
+	 */
+	public function testAuditFindsOtherContentOfTheSameSize(): void {
+		$uid = $this->createUser();
+		$changed = $this->coldFile($uid, 'changed.jpg');
+		$intact = $this->coldFile($uid, 'intact.jpg');
+		$path = $this->objectPath($changed);
+		$bytes = (string)file_get_contents($path);
+		$bytes[1000] = chr(ord($bytes[1000]) ^ 0xff);
+		file_put_contents($path, $bytes);
+		$checkedBefore = $this->object($intact)->verifiedAt;
+		sleep(1);
+
+		$report = Server::get(AuditService::class)->audit();
+
+		self::assertCount(1, $report->problems, implode("\n", $report->problems));
+		self::assertStringContainsString($changed->objectKey, $report->problems[0]);
+		self::assertSame(ObjectState::MISSING, $this->object($changed)->state);
+		self::assertSame(ObjectState::PRESENT, $this->object($intact)->state);
+		self::assertGreaterThan($checkedBefore, $this->object($intact)->verifiedAt, 'The intact one was checked too');
+		self::assertArrayHasKey('objects-missing', Server::get(\OCA\NcTier\Service\HealthService::class)->problems(false));
+	}
+
+	/**
+	 * Each audit hashes only so much. The objects never checked, then those
+	 * checked longest ago, come first, so that every object is checked in turn.
+	 */
+	public function testContentChecksTakeTheLongestUncheckedFirst(): void {
+		$uid = $this->createUser();
+		$recent = $this->object($this->coldFile($uid, 'recent.jpg'));
+		$old = $this->object($this->coldFile($uid, 'old.jpg'));
+		$never = $this->object($this->coldFile($uid, 'never.jpg'));
+		foreach ([$recent->id => time() - 60, $old->id => time() - 30 * 86400, $never->id => null] as $id => $verifiedAt) {
+			$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+			$qb->update('nctier_objects')
+				->set('verified_at', $qb->createNamedParameter($verifiedAt, $verifiedAt === null ? \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_NULL : \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT))
+				->where($qb->expr()->eq('id', $qb->createNamedParameter($id, \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT)))
+				->executeStatement();
+		}
+
+		$next = Server::get(ObjectRepository::class)->findLeastRecentlyVerified($recent->storeId, 2);
+
+		self::assertSame([$never->id, $old->id], array_map(static fn (\OCA\NcTier\Db\ObjectRow $row): int => $row->id, $next));
+	}
+
+	/**
+	 * Garbage collection may take an object to the NAS trash while an audit
+	 * checks its content (occ nctier:sweep --gc meanwhile): no loss either.
+	 */
+	public function testAnObjectCollectedWhileItsContentIsCheckedIsNoLoss(): void {
+		$uid = $this->createUser();
+		$collected = $this->coldFile($uid, 'collected.jpg');
+		$this->coldFile($uid, 'kept.jpg');
+		FaultInjector::onNext('audit.content', function () use ($collected): void {
+			// What a collection does: mark it, then move it away.
+			$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+			$qb->update('nctier_objects')
+				->set('state', $qb->createNamedParameter(ObjectState::TRASHING, \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT))
+				->where($qb->expr()->eq('object_key', $qb->createNamedParameter($collected->objectKey)))
+				->executeStatement();
+			unlink($this->objectPath($collected));
+		});
+
+		$report = Server::get(AuditService::class)->audit();
+
+		self::assertSame([], $report->problems, implode("\n", $report->problems));
+		self::assertSame(ObjectState::TRASHING, $this->object($collected)->state);
+		self::assertSame(1, $report->contentChecked);
 	}
 
 	public function testAuditFindsMissingObjectsAndSuspendsGarbageCollection(): void {

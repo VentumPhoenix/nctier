@@ -168,8 +168,12 @@ keeps such files local in every folder.
 - **Housekeeping** (daily): a manifest of all cold files on the NAS for
   disaster recovery, and files kept local that are cold all the same come
   back. Weekly, a sweep checks every placeholder and an audit checks every
-  object on the NAS. Data nothing refers to any more is deleted from the NAS
-  only after two sweeps and the retention period, through the NAS trash.
+  object on the NAS: that it is there with the right size, on S3 with the
+  right MD5. Where the NAS can hash files itself (SFTP with a shell, a
+  mounted directory), the audit also hashes up to 20 GiB of them each week,
+  those checked longest ago first. Data nothing refers to any more is
+  deleted from the NAS only after two sweeps and the retention period,
+  through the NAS trash.
 
 Users see which files are cold and can keep files local; see the
 [user guide](user-guide.md).
@@ -196,7 +200,10 @@ treat it as an offline NAS. Fix it on the admin page. If the NAS then still
 seems offline, OpenSSH may be refusing connections for a while after the
 failed logins (see 3.).
 
-**Data missing on the NAS.** `occ nctier:audit` lists the files affected.
+**Data missing or changed on the NAS.** nctier names the objects on the
+NAS by a random key, not by the file name, and never changes one. Do not
+rename, edit or delete them there: an object that is gone or has other
+content counts as missing. `occ nctier:audit` lists the files affected.
 Tiering and cleanup pause until the data is back, for example from a ZFS
 snapshot, or until you accept the loss: delete the affected files in
 Nextcloud (also from the trash bin), run `occ nctier:sweep`, then

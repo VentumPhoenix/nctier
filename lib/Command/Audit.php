@@ -41,6 +41,9 @@ class Audit extends Command {
 		}
 		$output->writeln(sprintf('Audit: %d objects on the store, %d checked, %d found again, %d unknown to the database',
 			$report->remoteObjects, $report->checked, $report->foundAgain, $report->unknownObjects));
+		if ($report->contentChecked > 0) {
+			$output->writeln(sprintf('  Content of %d objects hashed on the store, those checked longest ago first', $report->contentChecked));
+		}
 		foreach (array_slice($report->problems, 0, 20) as $problem) {
 			$output->writeln('  <error>' . $problem . '</error>');
 		}

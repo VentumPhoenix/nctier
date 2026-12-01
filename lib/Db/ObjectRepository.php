@@ -82,13 +82,35 @@ class ObjectRepository {
 			->executeStatement();
 	}
 
-	public function markMissing(int $id): void {
+	/**
+	 * Present objects, those whose content was checked longest ago first.
+	 *
+	 * @return list<ObjectRow>
+	 */
+	public function findLeastRecentlyVerified(string $storeId, int $limit): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')->from(self::TABLE)
+			->where($qb->expr()->eq('store_id', $qb->createNamedParameter($storeId)))
+			->andWhere($qb->expr()->eq('state', $qb->createNamedParameter(ObjectState::PRESENT, IQueryBuilder::PARAM_INT)))
+			// Never checked first, whichever way the database sorts NULL.
+			->orderBy($qb->createFunction('COALESCE(' . $qb->getColumnName('verified_at') . ', 0)'), 'ASC')
+			->addOrderBy('id', 'ASC')
+			->setMaxResults($limit);
+		return $this->many($qb);
+	}
+
+	/**
+	 * present → missing.
+	 *
+	 * @return bool false if the object was no longer present
+	 */
+	public function markMissing(int $id): bool {
 		$qb = $this->db->getQueryBuilder();
 		$qb->update(self::TABLE)
 			->set('state', $qb->createNamedParameter(ObjectState::MISSING, IQueryBuilder::PARAM_INT))
 			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('state', $qb->createNamedParameter(ObjectState::PRESENT, IQueryBuilder::PARAM_INT)))
-			->executeStatement();
+			->andWhere($qb->expr()->eq('state', $qb->createNamedParameter(ObjectState::PRESENT, IQueryBuilder::PARAM_INT)));
+		return $qb->executeStatement() > 0;
 	}
 
 	/** missing → present, when an audit finds the object again. */

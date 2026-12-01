@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-All 244 scenarios below are covered. The §14 table only refers back to
+All 247 scenarios below are covered. The §14 table only refers back to
 rows elsewhere and is not counted.
 
 ## Read this first
@@ -316,6 +316,9 @@ Fix them along with the tests.
 | Audit: object with the wrong size is treated as missing | covered | `SweepCompletenessTest::testAuditTreatsAnObjectOfTheWrongSizeAsMissing` | |
 | Audit: a missing object counts as found again only if it verifies (size, and hash where the store can compute it) | covered | `EvictionTest::testUploadLostDuringTheSettlePeriodKeepsTheFileLocal` ("same size, different bytes") | |
 | Audit: unknown objects on the store are reported, never deleted | covered | `SweepCompletenessTest::testAuditReportsUnknownObjectsAndNeverDeletesThem` | |
+| Audit: other content of the right size is found without a download (S3 by the MD5 in the listing; SFTP with a shell and local directories by a hash on the store) and counts as missing | covered | `GarbageCollectionTest::testAuditFindsOtherContentOfTheSameSize`, `RemoteStorePipelineTest::testAuditFindsOtherContentOfTheSameSizeOnTheNas` | |
+| Audit: content checks take the objects never checked, then those checked longest ago, first | covered | `GarbageCollectionTest::testContentChecksTakeTheLongestUncheckedFirst` | |
+| Audit: an object collected while its content is checked is no loss | covered | `GarbageCollectionTest::testAnObjectCollectedWhileItsContentIsCheckedIsNoLoss` | |
 | Audit names the affected files | covered | `GarbageCollectionTest::testLostObjectIsForgottenOnlyOnceNothingRefersToIt` | |
 | `--forget-lost` only once nothing refers to the object | covered | `GarbageCollectionTest::testLostObjectIsForgottenOnlyOnceNothingRefersToIt` | |
 | Clone detected by heartbeat: GC suspended | covered | `GarbageCollectionTest::testSecondInstanceWithSameIdentitySuspendsGarbageCollection` | |
@@ -431,6 +434,7 @@ Each row of the design's failure table, and where it is covered above.
 | Database restored or lost | covered | §10 Disaster recovery |
 | App disabled | covered | §10 Removing the app |
 | NAS object deleted externally | covered | §9 Audit |
+| NAS object changed externally, same size | covered | §9 Audit, §7 (damaged object found by a recall or a full read) |
 | Wrong or foreign store configured | covered | §5 |
 | Instance cloned | covered | §9, including the way out (`--confirm-instance`) and read-only clones |
 | Bug in reference tracking | covered | §9, `ModelBasedTest` |

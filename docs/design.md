@@ -655,9 +655,22 @@ Recalls keep working. Objects on the store that the database does not know
 are reported, never deleted.
 
 The audit compares sizes, because listing the store is cheap and hashing
-every object is not. Damaged content of an object with the right size is
-caught when the object is read or recalled (the read fails, §5.5), and when
-it is verified again before an eviction, which also marks it missing.
+every object is not. It compares content too where that downloads nothing:
+
+- S3 lists the MD5 of every object uploaded in one part (up to 64 MiB), and
+  the audit compares it with the database.
+- Where the store hashes an object itself (SFTP with a shell, a local
+  directory), each audit hashes some: those never checked, then those
+  checked longest ago, up to 20 GiB or 2000 objects, so that every object is
+  checked in turn.
+
+An object with other content counts as missing. Damaged content that no
+audit has hashed yet is caught when the object is read or recalled (the
+read fails, §5.5), and when it is verified again before an eviction, which
+also marks it missing.
+
+An object that a collection takes to the remote trash while its content is
+checked is not counted as missing.
 
 The audit names the files that need a missing object. There are two ways
 out:
@@ -888,6 +901,7 @@ Settings live in app config. Store credentials are encrypted with Nextcloud's
 | database restored or lost | placeholders are self-describing; the sweep rebuilds |
 | app disabled | the placeholder notice is shown instead of content; no data loss; versions keep references |
 | NAS object deleted externally | the audit detects it: GC and tiering suspended, alert naming the affected files (§9.5) |
+| NAS object changed externally, same size | the audit detects it where that downloads nothing (S3 MD5, hash on the NAS), otherwise the next read, recall or re-verification does; then as deleted (§9.5) |
 | wrong or foreign store configured | marker mismatch: store refused |
 | instance cloned | heartbeat nonce conflict: GC suspended |
 | bug in reference tracking | two sweeps, retention, remote trash, plus NAS snapshots |

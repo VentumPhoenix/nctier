@@ -13,6 +13,8 @@ final class AuditReport {
 	public ?string $notRun = null;
 	public int $remoteObjects = 0;
 	public int $checked = 0;
+	/** Objects whose content was checked too, not only their size */
+	public int $contentChecked = 0;
 	public int $foundAgain = 0;
 	public int $unknownObjects = 0;
 	/** @var list<string> */
@@ -35,6 +37,7 @@ final class AuditReport {
 		return [
 			'remoteObjects' => $this->remoteObjects,
 			'checked' => $this->checked,
+			'contentChecked' => $this->contentChecked,
 			'foundAgain' => $this->foundAgain,
 			'unknownObjects' => $this->unknownObjects,
 			'unknownSample' => $this->unknownSample,

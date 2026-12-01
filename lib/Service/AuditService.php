@@ -15,6 +15,7 @@ use OCA\NcTier\Db\ObjectRepository;
 use OCA\NcTier\Db\ObjectRow;
 use OCA\NcTier\Db\ObjectState;
 use OCA\NcTier\Db\RunRepository;
+use OCA\NcTier\Store\ObjectStat;
 use OCA\NcTier\Store\RemoteStore;
 use OCA\NcTier\Store\VerificationFailedException;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -29,6 +30,13 @@ use Psr\Log\LoggerInterface;
 class AuditService {
 	public const KIND = 'audit';
 	private const AFFECTED_FILES = 10;
+	/**
+	 * Content checks per audit where the store hashes an object without
+	 * sending it: at most this much, the longest unchecked first, so every
+	 * object is checked in turn.
+	 */
+	private const CONTENT_CHECK_BYTES = 20 * 1024 * 1024 * 1024;
+	private const CONTENT_CHECK_OBJECTS = 2000;
 
 	public function __construct(
 		private readonly Settings $settings,
@@ -39,6 +47,7 @@ class AuditService {
 		private readonly RunRepository $runs,
 		private readonly JobLock $locks,
 		private readonly EventLog $events,
+		private readonly FaultInjector $faults,
 		private readonly ITimeFactory $time,
 		private readonly LoggerInterface $logger,
 	) {
@@ -58,21 +67,21 @@ class AuditService {
 
 			$remote = [];
 			foreach ($store->iterateObjects() as $stat) {
-				$remote[$stat->key] = $stat->size;
+				$remote[$stat->key] = $stat;
 			}
 			$report->remoteObjects = count($remote);
 
 			$justMarked = [];
 			foreach ($this->objects->iterateStore($storeId, ObjectState::PRESENT) as $object) {
 				$report->checked++;
-				$size = $remote[$object->objectKey] ?? null;
+				$stat = $remote[$object->objectKey] ?? null;
 				unset($remote[$object->objectKey]);
-				if ($size === $object->size) {
+				$problem = self::listedProblem($object, $stat);
+				// Not if it is no longer present: collected meanwhile.
+				if ($problem === null || !$this->objects->markMissing($object->id)) {
 					continue;
 				}
-				$this->objects->markMissing($object->id);
 				$justMarked[$object->id] = true;
-				$problem = $size === null ? 'missing' : sprintf('%d bytes instead of %d', $size, $object->size);
 				$report->problems[] = $object->objectKey . ': ' . $problem;
 				$report->affectedFiles[$object->objectKey] = $this->index->describeFilesOf($object->id, self::AFFECTED_FILES);
 				$this->logger->critical('Audit: remote object {key} is {problem}', ['app' => 'nctier', 'key' => $object->objectKey, 'problem' => $problem]);
@@ -82,9 +91,9 @@ class AuditService {
 				if (isset($justMarked[$object->id])) {
 					continue;
 				}
-				$size = $remote[$object->objectKey] ?? null;
+				$stat = $remote[$object->objectKey] ?? null;
 				unset($remote[$object->objectKey]);
-				$problem = $size === $object->size ? $this->intactProblem($store, $object, $deep) : 'still missing';
+				$problem = $stat !== null && self::listedProblem($object, $stat) === null ? $this->intactProblem($store, $object, $deep) : 'still missing';
 				if ($problem === null) {
 					$this->objects->markFoundAgain($object->id);
 					$report->foundAgain++;
@@ -102,6 +111,9 @@ class AuditService {
 			}
 			$report->unknownObjects = count($remote);
 			$report->unknownSample = array_slice(array_keys($remote), 0, 20);
+			if ($deep) {
+				$this->checkContent($store, $storeId, $report);
+			}
 			$this->runs->finish($runId, $report->problems === [] ? RunRepository::STATUS_COMPLETE : RunRepository::STATUS_INCOMPLETE,
 				$report->toArray(), null, $this->time->getTime());
 		} catch (\Throwable $e) {
@@ -109,6 +121,55 @@ class AuditService {
 			$this->runs->finish($runId, RunRepository::STATUS_FAILED, $report->toArray(), $e->getMessage(), $this->time->getTime());
 		}
 		return $report;
+	}
+
+	/**
+	 * What the listing of the store shows wrong with an object: missing, the
+	 * wrong size, or, where the store lists an MD5 (S3 for objects uploaded
+	 * in one part), other content. The latter costs nothing: S3 lists it.
+	 */
+	private static function listedProblem(ObjectRow $object, ?ObjectStat $stat): ?string {
+		if ($stat === null) {
+			return 'missing';
+		}
+		if ($stat->size !== $object->size) {
+			return sprintf('%d bytes instead of %d', $stat->size, $object->size);
+		}
+		$md5 = strtolower((string)$stat->etag);
+		if (preg_match('/^[0-9a-f]{32}$/', $md5) === 1 && $object->md5 !== '' && !hash_equals(strtolower($object->md5), $md5)) {
+			return 'other content (its MD5 differs)';
+		}
+		return null;
+	}
+
+	/**
+	 * A change of content that keeps the size only a hash shows. Where the
+	 * store hashes objects without sending them, each audit checks some, the
+	 * longest unchecked first (design §9.5).
+	 */
+	private function checkContent(RemoteStore $store, string $storeId, AuditReport $report): void {
+		$bytes = 0;
+		foreach ($this->objects->findLeastRecentlyVerified($storeId, self::CONTENT_CHECK_OBJECTS) as $object) {
+			if ($bytes >= self::CONTENT_CHECK_BYTES) {
+				break;
+			}
+			$bytes += $object->size;
+			$this->faults->point('audit.content');
+			try {
+				$store->verify($object->objectKey, $object->size, $object->sha256, $object->md5, true);
+			} catch (VerificationFailedException $e) {
+				// Not if it is no longer present: collected meanwhile.
+				if (!$this->objects->markMissing($object->id)) {
+					continue;
+				}
+				$report->problems[] = $object->objectKey . ': ' . $e->getMessage();
+				$report->affectedFiles[$object->objectKey] = $this->index->describeFilesOf($object->id, self::AFFECTED_FILES);
+				$this->logger->critical('Audit: remote object {key} failed its content check: {message}', ['app' => 'nctier', 'key' => $object->objectKey, 'message' => $e->getMessage()]);
+				continue;
+			}
+			$this->objects->markVerified($object->id, $this->time->getTime());
+			$report->contentChecked++;
+		}
 	}
 
 	/**
