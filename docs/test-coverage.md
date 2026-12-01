@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-All 247 scenarios below are covered. The §14 table only refers back to
+All 248 scenarios below are covered. The §14 table only refers back to
 rows elsewhere and is not counted.
 
 ## Read this first
@@ -319,6 +319,7 @@ Fix them along with the tests.
 | Audit: other content of the right size is found without a download (S3 by the MD5 in the listing; SFTP with a shell and local directories by a hash on the store) and counts as missing | covered | `GarbageCollectionTest::testAuditFindsOtherContentOfTheSameSize`, `RemoteStorePipelineTest::testAuditFindsOtherContentOfTheSameSizeOnTheNas` | |
 | Audit: content checks take the objects never checked, then those checked longest ago, first | covered | `GarbageCollectionTest::testContentChecksTakeTheLongestUncheckedFirst` | |
 | Audit: an object collected while its content is checked is no loss | covered | `GarbageCollectionTest::testAnObjectCollectedWhileItsContentIsCheckedIsNoLoss` | |
+| A hash the NAS does not compute (too slow, a file it cannot read) is no damage: the audit does not mark the object missing, the eviction keeps the file local, both try again later | covered | `RemoteStorePipelineTest::testAnObjectTheNasDoesNotHashIsNotTakenForDamaged` (object made unreadable on the NAS) | |
 | Audit names the affected files | covered | `GarbageCollectionTest::testLostObjectIsForgottenOnlyOnceNothingRefersToIt` | |
 | `--forget-lost` only once nothing refers to the object | covered | `GarbageCollectionTest::testLostObjectIsForgottenOnlyOnceNothingRefersToIt` | |
 | Clone detected by heartbeat: GC suspended | covered | `GarbageCollectionTest::testSecondInstanceWithSameIdentitySuspendsGarbageCollection` | |

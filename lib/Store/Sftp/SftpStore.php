@@ -30,6 +30,12 @@ use OCA\NcTier\Stream\RangeReader;
  * which enforces write-once objects (design §5.3).
  */
 final class SftpStore implements RemoteStore {
+	/**
+	 * Bytes per second that a NAS hashes at the least: a hash reads the whole
+	 * object from its disks, so the time allowed for it grows with the size.
+	 */
+	private const SLOWEST_HASH_RATE = 10 * 1024 * 1024;
+
 	private ?SftpSession $sftp = null;
 	private ?string $rootPath = null;
 	/** null = not detected yet, '' = not available, otherwise the hash command */
@@ -253,7 +259,7 @@ final class SftpStore implements RemoteStore {
 			throw new VerificationFailedException(sprintf('Object %s has %d bytes, expected %d', $key, $stat->size, $size));
 		}
 		if ($deep && $this->hashCommand() !== '') {
-			$actual = $this->remoteHash($this->path(ObjectPaths::object($key)));
+			$actual = $this->remoteHash($this->path(ObjectPaths::object($key)), $size);
 			if (!hash_equals($sha256, $actual)) {
 				throw new VerificationFailedException('Object ' . $key . ' has a different SHA-256 on the server');
 			}
@@ -461,7 +467,7 @@ final class SftpStore implements RemoteStore {
 			throw new VerificationFailedException('Uploaded file has the wrong size on the server');
 		}
 		if ($this->hashCommand() !== '') {
-			if (!hash_equals($sha256, $this->remoteHash($path))) {
+			if (!hash_equals($sha256, $this->remoteHash($path, $size))) {
 				throw new VerificationFailedException('Uploaded file has a different SHA-256 on the server');
 			}
 			return 'sha256-remote';
@@ -520,12 +526,26 @@ final class SftpStore implements RemoteStore {
 		return $this->hashCommand;
 	}
 
-	private function remoteHash(string $path): string {
+	/**
+	 * @throws StoreException if no hash comes back (a NAS too slow for the
+	 *  time allowed, a file it cannot read just now). That says nothing about
+	 *  the content, so it is no VerificationFailedException: a caller tries
+	 *  again later instead of taking the object for damaged.
+	 */
+	private function remoteHash(string $path, int $size): string {
 		$command = $this->hashCommand();
-		$output = $this->connection()->exec($command . ' ' . escapeshellarg($path) . ' 2>/dev/null');
+		$sftp = $this->connection();
+		$sftp->setTimeout($this->timeout + intdiv($size, self::SLOWEST_HASH_RATE));
+		try {
+			$output = $sftp->exec($command . ' ' . escapeshellarg($path) . ' 2>/dev/null');
+		} finally {
+			$sftp->setTimeout($this->timeout);
+		}
 		if (!is_string($output) || preg_match('/^([0-9a-f]{64})\b/', trim($output), $m) !== 1) {
 			$this->assertConnected();
-			throw new VerificationFailedException('Remote hashing of ' . basename($path) . ' failed');
+			// A hash that still comes must not be taken for the next answer.
+			$this->drop();
+			throw new StoreException('The SFTP server did not hash ' . basename($path) . ' (too slow, or it cannot read the file)');
 		}
 		return $m[1];
 	}

@@ -15,6 +15,8 @@ final class AuditReport {
 	public int $checked = 0;
 	/** Objects whose content was checked too, not only their size */
 	public int $contentChecked = 0;
+	/** Objects whose content the store did not hash this time (checked first next time) */
+	public int $contentUnchecked = 0;
 	public int $foundAgain = 0;
 	public int $unknownObjects = 0;
 	/** @var list<string> */
@@ -38,6 +40,7 @@ final class AuditReport {
 			'remoteObjects' => $this->remoteObjects,
 			'checked' => $this->checked,
 			'contentChecked' => $this->contentChecked,
+			'contentUnchecked' => $this->contentUnchecked,
 			'foundAgain' => $this->foundAgain,
 			'unknownObjects' => $this->unknownObjects,
 			'unknownSample' => $this->unknownSample,

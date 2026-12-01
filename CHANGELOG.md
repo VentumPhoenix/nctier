@@ -26,6 +26,17 @@ versions with a suffix such as `-beta.1` are pre-releases.
   audit, those checked longest ago first. An object with other content
   counts as missing, as one that is gone.
 
+### Fixed
+
+- An SFTP NAS had the connection timeout, 30 seconds by default, to hash a
+  file after its upload and again before its local copy was replaced. A
+  large file on hard disks takes longer: its upload failed in every run, or
+  its object was taken for damaged, which paused tiering and garbage
+  collection and told administrators that data was missing on the NAS. The
+  time allowed now grows with the size, and a hash that does not come back
+  is no longer taken for damage: the file stays local and is tried again
+  later.
+
 ## 0.1.0-beta.4 — 2026-11-30
 
 Fourth beta: fixes from a review of the code, most of them for what happens

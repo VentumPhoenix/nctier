@@ -10,6 +10,8 @@ declare(strict_types=1);
 namespace OCA\NcTier\Tests\Integration;
 
 use Aws\S3\S3Client;
+use OCA\NcTier\Db\FileIndex;
+use OCA\NcTier\Db\FileState;
 use OCA\NcTier\Db\ObjectRepository;
 use OCA\NcTier\Db\ObjectState;
 use OCA\NcTier\Service\AuditService;
@@ -109,6 +111,41 @@ final class RemoteStorePipelineTest extends IntegrationTestCase {
 		self::assertCount(1, $report->problems, implode("\n", $report->problems));
 		self::assertStringContainsString($placeholder->objectKey, $report->problems[0]);
 		self::assertSame(ObjectState::MISSING, Server::get(ObjectRepository::class)->findByKey($placeholder->storeId, $placeholder->objectKey)?->state);
+	}
+
+	/**
+	 * A NAS that does not hash an object (too slow for the time allowed, or
+	 * it cannot read the file just now) says nothing about the content: the
+	 * object is not taken for damaged, neither by the audit nor before an
+	 * eviction, and is checked again the next time.
+	 */
+	public function testAnObjectTheNasDoesNotHashIsNotTakenForDamaged(): void {
+		$root = $this->useRemoteStore('sftp-shell');
+		$uid = $this->createUser();
+		$file = $this->writeFile($uid, 'a.jpg', self::randomContent(300_000));
+		$this->age($file);
+		$this->uploadOnly();
+		$object = $this->objectOfFile($file->getId());
+		$sftp = SftpClient::connect('sftp-shell', 2222);
+		self::assertTrue($sftp->login('nas', 'nas-password'));
+		$path = $root . '/' . ObjectPaths::object($object->objectKey);
+		self::assertNotFalse($sftp->chmod(0, $path), 'phpseclib returns the new mode');
+		try {
+			$report = Server::get(AuditService::class)->audit();
+			self::assertSame([], $report->problems, implode("\n", $report->problems));
+			self::assertSame(1, $report->contentUnchecked);
+
+			$evictions = $this->evictOnly();
+			self::assertCount(1, $evictions->errors, 'Not evicted, and said why');
+			self::assertSame(ObjectState::PRESENT, Server::get(ObjectRepository::class)->find($object->id)?->state);
+			self::assertSame(FileState::CACHED, Server::get(FileIndex::class)->get($file->getId())?->state, 'The file stays local');
+		} finally {
+			$sftp->chmod(0644, $path);
+		}
+
+		self::assertSame(1, Server::get(AuditService::class)->audit()->contentChecked);
+		$this->evictOnly();
+		$this->assertPlaceholder($this->file($uid, 'a.jpg'));
 	}
 
 	private function replaceObject(string $kind, string $root, string $key, string $data): void {

@@ -17,6 +17,8 @@ use OCA\NcTier\Db\ObjectState;
 use OCA\NcTier\Db\RunRepository;
 use OCA\NcTier\Store\ObjectStat;
 use OCA\NcTier\Store\RemoteStore;
+use OCA\NcTier\Store\StoreException;
+use OCA\NcTier\Store\StoreUnavailableException;
 use OCA\NcTier\Store\VerificationFailedException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use Psr\Log\LoggerInterface;
@@ -166,6 +168,14 @@ class AuditService {
 				$report->affectedFiles[$object->objectKey] = $this->index->describeFilesOf($object->id, self::AFFECTED_FILES);
 				$this->logger->critical('Audit: remote object {key} failed its content check: {message}', ['app' => 'nctier', 'key' => $object->objectKey, 'message' => $e->getMessage()]);
 				continue;
+			} catch (StoreUnavailableException $e) {
+				throw $e;
+			} catch (StoreException $e) {
+				// Not hashed (a slow NAS, a file it cannot read just now): that
+				// says nothing about the content. It comes first next time.
+				$report->contentUnchecked++;
+				$this->logger->warning('Audit: could not check the content of remote object {key}: {message}', ['app' => 'nctier', 'key' => $object->objectKey, 'message' => $e->getMessage()]);
+				continue;
 			}
 			$this->objects->markVerified($object->id, $this->time->getTime());
 			$report->contentChecked++;
@@ -185,6 +195,11 @@ class AuditService {
 		} catch (VerificationFailedException $e) {
 			$this->logger->critical('Audit: remote object {key} is back but damaged: {message}', ['app' => 'nctier', 'key' => $object->objectKey, 'message' => $e->getMessage()]);
 			return 'present but damaged (' . $e->getMessage() . ')';
+		} catch (StoreUnavailableException $e) {
+			throw $e;
+		} catch (StoreException $e) {
+			// Back only once it is proven intact.
+			return 'present, but not checked (' . $e->getMessage() . ')';
 		}
 	}
 

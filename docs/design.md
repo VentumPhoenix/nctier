@@ -221,6 +221,13 @@ bringing all files back first.
 For SFTP, uploads are written to `tmp/` and renamed into `objects/` only after
 verification. The SFTP rename fails if the target exists, which enforces P2.
 
+A hash on the NAS reads the whole object from its disks, which takes minutes
+for a large one on hard disks: the time allowed grows with the size (at
+10 MiB/s, plus the connection timeout). A hash that does not come back in
+that time, or at all (a file the NAS cannot read just now), says nothing
+about the content. It is no verification failure: the upload, the eviction
+or the audit's check is tried again later, and nothing is marked missing.
+
 ### 5.4 Settle-then-commit
 
 A NAS acknowledges a write before the data is necessarily on disk (ZFS commits

@@ -44,6 +44,9 @@ class Audit extends Command {
 		if ($report->contentChecked > 0) {
 			$output->writeln(sprintf('  Content of %d objects hashed on the store, those checked longest ago first', $report->contentChecked));
 		}
+		if ($report->contentUnchecked > 0) {
+			$output->writeln(sprintf('  <comment>%d objects were not hashed this time (see the log); they come first next time</comment>', $report->contentUnchecked));
+		}
 		foreach (array_slice($report->problems, 0, 20) as $problem) {
 			$output->writeln('  <error>' . $problem . '</error>');
 		}
