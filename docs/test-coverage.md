@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-All 254 scenarios below are covered. The §14 table only refers back to
+All 255 scenarios below are covered. The §14 table only refers back to
 rows elsewhere and is not counted.
 
 ## Read this first
@@ -401,6 +401,7 @@ Fix them along with the tests.
 | `status`, `saveSettings` validation, `saveStore` keeps and masks secrets and keeps options the page has no field for (a timeout set with occ) | covered | `AdministrationTest::testAdminEndpoints` | |
 | `testStore`, `hostKey`, `keyPair`, `initStore`, `dryRun` endpoints | covered | `AdministrationTest::testStoreEndpointsOfTheAdminPage` | |
 | A non-admin user gets 403 from every endpoint, nothing changes, and without a login nothing is answered | covered | `WebDavTest::testAdminApiIsForAdministratorsOnly` | |
+| Changes on the admin page go to Nextcloud's audit log (connection, settings, key pair), secrets only by name, nothing when nothing changed | covered | `AdministrationTest::testChangesOnTheAdminPageGoToTheAuditLog` | |
 | Store credentials are stored encrypted, not in plain text | covered | `AdministrationTest::testStoreCredentialsAreEncryptedInTheDatabase` | |
 | Admin page in a browser: simple and advanced view, file types by category, saving, the connection test, the dry run | covered | `tests/e2e/ui.spec.mjs` (`dev/test-e2e.sh`), on Nextcloud 31 and 35 | |
 | The admin page shows every switch as it is in effect, a default included | covered | `AdministrationTest::testTheAdminPageShowsEverySwitchAsItIsInEffect`, `tests/e2e/ui.spec.mjs` | |

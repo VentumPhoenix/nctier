@@ -37,6 +37,9 @@ versions with a suffix such as `-beta.1` are pre-releases.
   `--private-key-file` takes `-` too). Given as options, they end up in the
   process list, the shell history and Nextcloud's audit log, which the
   command now points out.
+- What an administrator changes on the admin page (the connection, the
+  settings, a new key pair, the initialisation of a store) goes to
+  Nextcloud's audit log (app admin_audit), secrets only by name.
 
 ### Fixed
 

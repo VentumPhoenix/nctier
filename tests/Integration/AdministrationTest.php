@@ -22,6 +22,8 @@ use OCA\NcTier\Store\Sftp\SftpStore;
 use OCA\NcTier\Store\StoreConfig;
 use OCA\NcTier\Store\StoreException;
 use OCA\NcTier\Store\UploadSource;
+use OCP\EventDispatcher\IEventDispatcher;
+use OCP\Log\Audit\CriticalActionPerformedEvent;
 use OCP\Server;
 
 /**
@@ -205,6 +207,36 @@ final class AdministrationTest extends IntegrationTestCase {
 		foreach ($errors as $check) {
 			self::assertSame($check['message'], $status['problems']['selftest-' . $check['check']] ?? null);
 		}
+	}
+
+	/**
+	 * What an administrator changes on the admin page goes to Nextcloud's
+	 * audit log (app admin_audit): where users' files go, and how. Secrets
+	 * only by name.
+	 */
+	public function testChangesOnTheAdminPageGoToTheAuditLog(): void {
+		$logged = [];
+		Server::get(IEventDispatcher::class)->addListener(CriticalActionPerformedEvent::class, static function (CriticalActionPerformedEvent $event) use (&$logged): void {
+			$logged[] = vsprintf($event->getLogMessage(), array_values($event->getParameters()));
+		});
+		$admin = $this->createUser();
+		$this->loginAsUser($admin);
+		$controller = Server::get(AdminController::class);
+		$fingerprint = SftpStore::probeHostKey('sftp-shell', 2222, 10);
+
+		$controller->saveStore('sftp', ['host' => 'sftp-shell', 'port' => '2222', 'user' => 'nas', 'password' => 'secret-in-the-log?', 'hostKey' => $fingerprint, 'root' => 'audit-' . bin2hex(random_bytes(4))]);
+		$controller->saveSettings(['mode' => 'dry-run', 'min_age_days' => '30']);
+		$controller->saveSettings(['min_age_days' => '30']);
+		$controller->keyPair();
+
+		self::assertCount(3, $logged, implode("\n", $logged));
+		self::assertStringContainsString('connection changed by "' . $admin . '": type sftp', $logged[0]);
+		self::assertStringContainsString('host (none) -> sftp-shell', $logged[0]);
+		self::assertStringContainsString('password changed', $logged[0]);
+		self::assertStringContainsString('settings changed by "' . $admin . '"', $logged[1]);
+		self::assertStringContainsString('min_age_days 1 -> 30', $logged[1]);
+		self::assertStringContainsString('key pair', $logged[2]);
+		self::assertStringNotContainsString('secret-in-the-log?', implode("\n", $logged), 'Never a secret');
 	}
 
 	public function testStoreEndpointsOfTheAdminPage(): void {
