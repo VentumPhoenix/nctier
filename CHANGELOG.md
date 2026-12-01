@@ -7,6 +7,16 @@
 All notable changes to nctier. Versions follow [Semantic Versioning](https://semver.org/);
 versions with a suffix such as `-beta.1` are pre-releases.
 
+## Unreleased
+
+### Changed
+
+- Cold files on an SFTP NAS are read about six times as fast: the read
+  stream sends many requests at once, as OpenSSH's `sftp` does, instead of
+  one per round trip. Measured on the test setup: 3.2 → 19.5 MiB/s with a
+  round trip of 40 ms, as behind a VPN, and 6.7 → 44 MiB/s without delay.
+  The first bytes after opening or a jump come as quickly as before.
+
 ## 0.1.0-beta.4 — 2026-11-30
 
 Fourth beta: fixes from a review of the code, most of them for what happens

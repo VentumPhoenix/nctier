@@ -12,9 +12,14 @@ namespace OCA\NcTier\Store\Sftp;
 /**
  * Sequential read stream over one remote file (registered as nctiersftp://).
  *
- * Unlike phpseclib's get(), it does not load the file into memory, and unlike
- * a pipelined reader it never leaves a request outstanding between calls, so
- * the SFTP connection can be used for other operations in between.
+ * Unlike phpseclib's get(), it does not load the file into memory. Like it,
+ * and like OpenSSH's sftp, it sends many read requests at once: a round trip
+ * to a NAS behind a VPN takes tens of milliseconds, and one request at a time
+ * would cap the throughput at a few MiB/s. It starts with a few, so the first
+ * bytes after opening (a video player that jumps) come quickly, and doubles
+ * them while the reading goes on. Every answer is read before a call returns,
+ * so no request is left outstanding between calls, and the SFTP connection
+ * can be used for other operations in between.
  *
  * Sends the SSH_FXP packets itself (SftpSession), the same way Nextcloud's
  * own OCA\Files_External\Lib\Storage\SFTPReadStream does.
@@ -23,7 +28,12 @@ namespace OCA\NcTier\Store\Sftp;
  */
 final class SftpObjectStream {
 	public const PROTOCOL = 'nctiersftp';
-	private const CHUNK = 262144;
+	/** Bytes per request: what every server answers in full (phpseclib and OpenSSH ask for as much) */
+	private const CHUNK = 32768;
+	/** Requests in flight at first: 256 KiB */
+	private const FIRST_WINDOW = 8;
+	/** Requests in flight at most: 2 MiB per round trip */
+	private const WINDOW = 64;
 
 	/** @var resource|null set by PHP */
 	public $context;
@@ -32,7 +42,10 @@ final class SftpObjectStream {
 	private string $handle = '';
 	private int $position = 0;
 	private string $buffer = '';
+	/** How much of the buffer was read: cutting it would copy it on every read */
+	private int $bufferOffset = 0;
 	private bool $eof = false;
+	private int $window = self::FIRST_WINDOW;
 
 	/**
 	 * @return resource
@@ -71,20 +84,21 @@ final class SftpObjectStream {
 	}
 
 	public function stream_read(int $count): string|false {
-		if ($this->buffer === '' && !$this->eof) {
+		if ($this->bufferOffset >= strlen($this->buffer) && !$this->eof) {
 			$chunk = $this->fetch();
 			if ($chunk === null) {
 				return false;
 			}
 			$this->buffer = $chunk;
+			$this->bufferOffset = 0;
 		}
-		$data = substr($this->buffer, 0, $count);
-		$this->buffer = (string)substr($this->buffer, strlen($data));
+		$data = substr($this->buffer, $this->bufferOffset, $count);
+		$this->bufferOffset += strlen($data);
 		return $data;
 	}
 
 	public function stream_eof(): bool {
-		return $this->eof && $this->buffer === '';
+		return $this->eof && $this->bufferOffset >= strlen($this->buffer);
 	}
 
 	public function stream_close(): void {
@@ -106,28 +120,56 @@ final class SftpObjectStream {
 	}
 
 	/**
-	 * One synchronous SSH_FXP_READ. Returns null on protocol errors.
+	 * SSH_FXP_READ requests for the next chunks, all sent before the first
+	 * answer is read. Returns what follows the current position without a
+	 * gap, '' at the end of the file, null on protocol errors. A short answer
+	 * (some servers send less than asked) ends what can be used: the answers
+	 * after it are read and dropped, and the next call asks again from where
+	 * the data ends.
 	 */
 	private function fetch(): ?string {
-		$packet = pack('Na*N3', strlen($this->handle), $this->handle, intdiv($this->position, 4294967296), $this->position % 4294967296, self::CHUNK);
-		if (!$this->sftp->sendPacket(NET_SFTP_READ, $packet)) {
+		$sent = 0;
+		for ($i = 0; $i < $this->window; $i++) {
+			$offset = $this->position + $i * self::CHUNK;
+			$packet = pack('Na*N3', strlen($this->handle), $this->handle, intdiv($offset, 4294967296), $offset % 4294967296, self::CHUNK);
+			if (!$this->sftp->sendPacket(NET_SFTP_READ, $packet, $i + 1)) {
+				break;
+			}
+			$sent++;
+		}
+		if ($sent === 0) {
 			return null;
 		}
-		$response = $this->sftp->receivePacket();
-		if ($response === false) {
-			return null;
+		$data = '';
+		$usable = true;
+		$end = false;
+		for ($i = 0; $i < $sent; $i++) {
+			$response = $this->sftp->receivePacket($i + 1);
+			if ($response === false) {
+				return null;
+			}
+			if (!$usable) {
+				continue;
+			}
+			if ($this->sftp->packetType() === NET_SFTP_DATA) {
+				$part = substr($response, 4);
+				$data .= $part;
+				$usable = strlen($part) === self::CHUNK;
+				continue;
+			}
+			$usable = false;
+			$status = $this->sftp->packetType() === NET_SFTP_STATUS ? unpack('N', substr($response, 0, 4)) : false;
+			$end = is_array($status) && $status[1] === NET_SFTP_STATUS_EOF;
 		}
-		if ($this->sftp->packetType() === NET_SFTP_DATA) {
-			$data = substr($response, 4);
-			$this->position += strlen($data);
+		$this->position += strlen($data);
+		$this->window = min(self::WINDOW, $this->window * 2);
+		if ($data !== '') {
+			// The end, or an error, after it shows on the next call.
 			return $data;
 		}
-		if ($this->sftp->packetType() === NET_SFTP_STATUS) {
-			$status = unpack('N', substr($response, 0, 4));
-			if (is_array($status) && $status[1] === NET_SFTP_STATUS_EOF) {
-				$this->eof = true;
-				return '';
-			}
+		if ($end) {
+			$this->eof = true;
+			return '';
 		}
 		return null;
 	}

@@ -234,9 +234,16 @@ checked again: size, plus remote hash where the store supports it.
 
 Placeholders are served through a seekable PHP stream that reads ranges from
 the remote store (S3 `Range` GET, chunked SFTP reads), so HTTP range requests
-and video seeking work. When a file is read sequentially from start to end, the
-stream hashes the data and holds back the final chunk until the SHA-256 matches
-the placeholder. A corrupted object therefore never reaches a client complete:
+and video seeking work. A round trip to a NAS behind a VPN takes tens of
+milliseconds, so on SFTP the stream sends many read requests of 32 KiB at
+once, as OpenSSH's `sftp` does: 8 after opening or a jump, so that the first
+bytes come quickly, then twice as many each time up to 64, which is 2 MiB per
+round trip. It reads every answer before it returns data, so no request is
+outstanding when the connection is used for something else.
+
+When a file is read sequentially from start to end, the stream hashes the
+data and holds back the final chunk until the SHA-256 matches the
+placeholder. A corrupted object therefore never reaches a client complete:
 the transfer aborts short of `Content-Length`. Such an object is marked
 missing, as in §7.3.
 

@@ -186,18 +186,24 @@ final class SftpSession {
 	 * version 2 and private in version 3.
 	 */
 
-	public function sendPacket(int $type, string $data): bool {
-		return $this->guard(function () use ($type, $data) {
+	/**
+	 * @param int $requestId tells the answers of requests in flight at once apart
+	 */
+	public function sendPacket(int $type, string $data, int $requestId = 1): bool {
+		return $this->guard(function () use ($type, $data, $requestId) {
 			if (!$this->version3) {
-				return $this->sftp->_send_sftp_packet($type, $data);
+				return $this->sftp->_send_sftp_packet($type, $data, $requestId);
 			}
-			$this->invoke('send_sftp_packet', [$type, $data]);
+			$this->invoke('send_sftp_packet', [$type, $data, $requestId]);
 			return true;
 		}) === true;
 	}
 
-	public function receivePacket(): string|false {
-		$packet = $this->guard(fn () => $this->version3 ? $this->invoke('get_sftp_packet', []) : $this->sftp->_get_sftp_packet());
+	/**
+	 * @param ?int $requestId the answer to that request; null for the next one
+	 */
+	public function receivePacket(?int $requestId = null): string|false {
+		$packet = $this->guard(fn () => $this->version3 ? $this->invoke('get_sftp_packet', [$requestId]) : $this->sftp->_get_sftp_packet($requestId));
 		return is_string($packet) ? $packet : false;
 	}
 
