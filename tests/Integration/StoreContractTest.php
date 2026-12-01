@@ -340,7 +340,8 @@ final class StoreContractTest extends TestCase {
 			foreach ([$root, $root . '/objects', dirname($root . '/' . ObjectPaths::object($key)), $root . '/tmp', $root . '/trash', $root . '/manifests'] as $dir) {
 				$stat = $sftp->stat($dir);
 				self::assertIsArray($stat, $dir);
-				self::assertSame('700', decoct($stat['permissions'] & 0777), $dir);
+				// "mode" in both phpseclib versions; version 3 has no "permissions".
+				self::assertSame('700', decoct($stat['mode'] & 0777), $dir);
 			}
 		} finally {
 			$store->deleteUnreferenced($key);
