@@ -676,8 +676,12 @@ audit has hashed yet is caught when the object is read or recalled (the
 read fails, §5.5), and when it is verified again before an eviction, which
 also marks it missing.
 
-An object that a collection takes to the remote trash while its content is
-checked is not counted as missing.
+Nothing stops tiering or a collection while the audit runs. A referenced
+object that the listing does not show is asked for directly before it counts
+as missing, up to 1000 of them per audit: it may have been uploaded after the
+listing, and some S3 servers list new objects late. An object that a
+collection takes to the remote trash while its content is checked is not
+counted as missing either.
 
 The audit names the files that need a missing object. There are two ways
 out:

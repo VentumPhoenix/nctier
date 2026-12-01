@@ -296,6 +296,25 @@ final class GarbageCollectionTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * Nothing stops tiering while an audit lists the store. An object
+	 * uploaded after the listing is in the database but not in the listing,
+	 * and is no loss.
+	 */
+	public function testAnUploadWhileTheStoreIsListedIsNoLoss(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'before.jpg');
+		$this->age($this->writeFile($uid, 'during.jpg', self::randomContent(150_000)));
+		FaultInjector::onNext('audit.listed', function (): void {
+			$this->tier();
+		});
+
+		$report = Server::get(AuditService::class)->audit();
+
+		self::assertSame([], $report->problems, implode("\n", $report->problems));
+		self::assertSame(ObjectState::PRESENT, $this->object($this->assertPlaceholder($this->file($uid, 'during.jpg')))->state);
+	}
+
+	/**
 	 * Garbage collection may take an object to the NAS trash while an audit
 	 * checks its content (occ nctier:sweep --gc meanwhile): no loss either.
 	 */

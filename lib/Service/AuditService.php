@@ -39,6 +39,12 @@ class AuditService {
 	 */
 	private const CONTENT_CHECK_BYTES = 20 * 1024 * 1024 * 1024;
 	private const CONTENT_CHECK_OBJECTS = 2000;
+	/**
+	 * Objects the listing does not show that are asked for one by one before
+	 * they count as missing. More are missing only when much is lost, and
+	 * asking for each would only make the audit take hours to say so.
+	 */
+	private const ASK_AGAIN = 1000;
 
 	public function __construct(
 		private readonly Settings $settings,
@@ -72,12 +78,21 @@ class AuditService {
 				$remote[$stat->key] = $stat;
 			}
 			$report->remoteObjects = count($remote);
+			$this->faults->point('audit.listed');
 
 			$justMarked = [];
+			$askAgain = self::ASK_AGAIN;
 			foreach ($this->objects->iterateStore($storeId, ObjectState::PRESENT) as $object) {
 				$report->checked++;
 				$stat = $remote[$object->objectKey] ?? null;
 				unset($remote[$object->objectKey]);
+				// Uploaded while the store was being listed (nothing stops
+				// tiering meanwhile), or left out by a listing that lags behind:
+				// the store is asked for it directly before it counts as missing.
+				if ($stat === null && $askAgain > 0) {
+					$askAgain--;
+					$stat = $store->stat($object->objectKey);
+				}
 				$problem = self::listedProblem($object, $stat);
 				// Not if it is no longer present: collected meanwhile.
 				if ($problem === null || !$this->objects->markMissing($object->id)) {

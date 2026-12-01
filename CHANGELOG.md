@@ -36,6 +36,10 @@ versions with a suffix such as `-beta.1` are pre-releases.
   time allowed now grows with the size, and a hash that does not come back
   is no longer taken for damage: the file stays local and is tried again
   later.
+- An object uploaded while the audit listed the store counted as missing:
+  tiering and garbage collection paused until the next audit, a week later,
+  and administrators were told that data was missing on the NAS. The audit
+  now asks for such an object directly before it counts as missing.
 
 ## 0.1.0-beta.4 — 2026-11-30
 
