@@ -61,6 +61,10 @@ versions with a suffix such as `-beta.1` are pre-releases.
   and delivered bytes of another file, which the check of the hash then
   took for damage. Such a connection is now closed, and the next read
   opens a new one.
+- A recall that failed because the NAS did not answer in time or the
+  connection dropped was logged as a critical failure to verify the remote
+  copy. It is now logged as the failure it is, and tried again later; only
+  content that differs counts as damage.
 
 ## 0.1.0-beta.4 — 2026-11-30
 

@@ -19,6 +19,7 @@ use OCA\NcTier\Placeholder\Placeholder;
 use OCA\NcTier\Placeholder\PlaceholderFile;
 use OCA\NcTier\Storage\TieringWrapper;
 use OCA\NcTier\Store\RemoteStore;
+use OCA\NcTier\Store\StoreException;
 use OCA\NcTier\Store\StoreUnavailableException;
 use OCA\NcTier\Store\VerificationFailedException;
 use OCA\NcTier\Stream\ContentMismatchException;
@@ -181,8 +182,12 @@ class RecallService {
 				$this->damaged->report($placeholder, $path, $error->getMessage());
 			}
 			if ($copied !== $placeholder->size) {
-				throw new VerificationFailedException('Download of ' . $placeholder->objectKey . ' failed or did not verify'
-					. ($error === null ? '' : ': ' . $error->getMessage()));
+				// Only a hash that differs proves damage. A timeout or a dropped
+				// connection is a failure like any other, tried again later.
+				if ($error instanceof ContentMismatchException) {
+					throw new VerificationFailedException('Download of ' . $placeholder->objectKey . ' did not verify: ' . $error->getMessage());
+				}
+				throw new StoreException('Download of ' . $placeholder->objectKey . ' failed' . ($error === null ? '' : ': ' . $error->getMessage()));
 			}
 			if (!fflush($out) || !fsync($out)) {
 				throw new \RuntimeException('Cannot flush ' . $temp);
