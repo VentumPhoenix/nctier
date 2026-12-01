@@ -100,6 +100,24 @@ class RestoreTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertFalse(os.path.exists(os.path.join(self.temp.name, "escape.jpg")))
 
+    def test_keys_cannot_name_files_outside_the_store(self):
+        # With a day in the trash, trash/<day>/../../../ leads out of the store.
+        make_store(self.store, [("alice", "files/a.jpg", os.urandom(100)), ("alice", "files/old.jpg", os.urandom(100))],
+                   trashed=("files/old.jpg",))
+        secret = os.path.join(self.temp.name, "secret.txt")
+        with open(secret, "w") as handle:
+            handle.write("not part of the store")
+        manifest = os.path.join(self.store, "manifests", "2026-11-28.jsonl.gz")
+        with gzip.open(manifest, "at") as handle:
+            handle.write(json.dumps({"owner": "mallory", "path": "files/stolen.txt", "size": 21, "mtime": 1600000000,
+                                     "sha256": hashlib.sha256(b"not part of the store").hexdigest(),
+                                     "key": "../../../secret.txt", "state": "cold"}) + "\n")
+        result = run(self.store, self.out, "--manifest-only")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("not an object key", result.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.out, "mallory", "files", "stolen.txt")))
+        self.assertTrue(os.path.isfile(os.path.join(self.out, "alice", "files", "a.jpg")))
+
     def test_objects_not_in_the_manifest_are_restored_under_unlisted(self):
         make_store(self.store, [("alice", "files/a.jpg", os.urandom(1000))])
         copy = os.urandom(3000)

@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-All 255 scenarios below are covered. The §14 table only refers back to
+All 256 scenarios below are covered. The §14 table only refers back to
 rows elsewhere and is not counted.
 
 ## Read this first
@@ -386,6 +386,7 @@ Fix them along with the tests.
 | Daily manifest lists cold files with key and hash | covered | `AdministrationTest::testManifestListsColdFiles` | |
 | ... and copies of cold files under their own names: their index row has the time on disk, as Nextcloud records it, also for copies made byte for byte into a group folder | covered | `AdministrationTest::testManifestListsCopiesOfColdFiles`, `GroupFolderTest::testColdFileCopiedIntoAGroupFolderStaysAPlaceholder` | |
 | Restore tool: verified restore, trash lookup, corrupt and missing objects, path escapes, foreign directory; objects the manifest does not name restored under `_unlisted/`, verified and kept inside the output | covered | `tools/test_nctier_restore.py` | |
+| Restore tool: an object key that is not nctier's (a manipulated manifest) is refused, so no file outside the store is copied | covered | `tools/test_nctier_restore.py` (`test_keys_cannot_name_files_outside_the_store`) | |
 | Restore tool run on the app's own store and manifest, end to end: cold files at their paths with mtime, a copy whose original is gone under its own name, changed files left out, old versions under `_unlisted/` | covered | `DisasterRecoveryTest::testRestoreToolRebuildsColdFilesFromWhatTheAppWroteToTheNas` | |
 | Manifest on S3 and SFTP stores | covered | `RemoteStorePipelineTest::testPipeline` | |
 | `recall --all` brings every file back, including copies, trash bin and versions, switches tiering off, confirms with a sweep | covered | `RemovalTest::testRecallAllBringsBackEveryFileIncludingTrashBinAndVersions` | |

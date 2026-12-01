@@ -27,8 +27,13 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
+
+# Object keys as nctier makes them: a manifest naming anything else could
+# make this tool copy files from outside the store.
+KEY = re.compile(r"[0-9a-f]{32}")
 
 
 def object_path(store, key):
@@ -90,6 +95,8 @@ def main():
         for number, line in enumerate(lines, 1):
             try:
                 entry = json.loads(line)
+                if not isinstance(entry.get("key"), str) or not KEY.fullmatch(entry["key"]):
+                    raise ValueError("not an object key: %r" % (entry.get("key"),))
                 named.add(entry["key"])
                 owner = entry.get("owner") or "_unknown_owner"
                 relative = entry["path"].lstrip("/")

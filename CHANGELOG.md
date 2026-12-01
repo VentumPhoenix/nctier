@@ -40,6 +40,9 @@ versions with a suffix such as `-beta.1` are pre-releases.
 - What an administrator changes on the admin page (the connection, the
   settings, a new key pair, the initialisation of a store) goes to
   Nextcloud's audit log (app admin_audit), secrets only by name.
+- The restore tool takes only object keys as nctier makes them: with a
+  manipulated manifest, it could copy files from outside the store into its
+  output.
 
 ### Fixed
 
