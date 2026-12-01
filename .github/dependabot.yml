@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 VentumPhoenix
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Keeps the actions of the workflows up to date, also the one pinned to a
+# commit. Security updates of npm packages come without this file, from the
+# repository settings.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
