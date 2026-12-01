@@ -227,6 +227,8 @@ for a large one on hard disks: the time allowed grows with the size (at
 that time, or at all (a file the NAS cannot read just now), says nothing
 about the content. It is no verification failure: the upload, the eviction
 or the audit's check is tried again later, and nothing is marked missing.
+The same holds for an object in a local directory that cannot be read just
+now (no read permission, an I/O error of the mount).
 
 ### 5.4 Settle-then-commit
 

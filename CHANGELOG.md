@@ -40,6 +40,11 @@ versions with a suffix such as `-beta.1` are pre-releases.
   tiering and garbage collection paused until the next audit, a week later,
   and administrators were told that data was missing on the NAS. The audit
   now asks for such an object directly before it counts as missing.
+- An object in a mounted directory that could not be read just now (no
+  read permission, an I/O error) was taken for damaged before an eviction,
+  which paused tiering and garbage collection and told administrators that
+  data was missing on the NAS. The file now stays local and is tried again
+  later.
 - After the connection to an SFTP NAS was set up anew, for example after
   it had dropped, a read that came first was never answered and failed
   after the timeout: phpseclib starts its SFTP subsystem only with its own

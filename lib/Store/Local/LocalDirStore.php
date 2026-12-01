@@ -335,17 +335,24 @@ final class LocalDirStore implements RemoteStore {
 	}
 
 	/**
-	 * @throws VerificationFailedException
+	 * @throws VerificationFailedException if the content differs
+	 * @throws StoreException if it cannot be read (now): no proof of damage
 	 */
 	private function hashFile(string $path, int $size, string $sha256): void {
 		$handle = @fopen($path, 'rb');
 		if ($handle === false) {
-			throw new VerificationFailedException('Cannot re-read ' . $path);
+			throw new StoreException('Cannot read ' . $path);
 		}
 		try {
 			$actual = HashingReader::hashStream($handle);
+		} catch (\RuntimeException $e) {
+			throw new StoreException('Could not read ' . $path . ': ' . $e->getMessage(), 0, $e);
 		} finally {
 			fclose($handle);
+		}
+		// Its size was right a moment ago: a shorter read is a read error.
+		if ($actual['size'] < $size) {
+			throw new StoreException('Could not read all of ' . $path);
 		}
 		if ($actual['size'] !== $size || !hash_equals($sha256, $actual['sha256'])) {
 			throw new VerificationFailedException('Stored object does not match the uploaded data');

@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-All 250 scenarios below are covered. The §14 table only refers back to
+All 251 scenarios below are covered. The §14 table only refers back to
 rows elsewhere and is not counted.
 
 ## Read this first
@@ -322,6 +322,7 @@ Fix them along with the tests.
 | Audit: an object uploaded while the store is listed is no loss | covered | `GarbageCollectionTest::testAnUploadWhileTheStoreIsListedIsNoLoss` | |
 | Audit: an object collected while its content is checked is no loss | covered | `GarbageCollectionTest::testAnObjectCollectedWhileItsContentIsCheckedIsNoLoss` | |
 | A hash the NAS does not compute (too slow, a file it cannot read) is no damage: the audit does not mark the object missing, the eviction keeps the file local, both try again later | covered | `RemoteStorePipelineTest::testAnObjectTheNasDoesNotHashIsNotTakenForDamaged` (object made unreadable on the NAS) | |
+| The same for an object in a local store directory that cannot be read just now | covered | `GarbageCollectionTest::testAnObjectTheStoreCannotReadIsNotTakenForDamaged` | |
 | Audit names the affected files | covered | `GarbageCollectionTest::testLostObjectIsForgottenOnlyOnceNothingRefersToIt` | |
 | `--forget-lost` only once nothing refers to the object | covered | `GarbageCollectionTest::testLostObjectIsForgottenOnlyOnceNothingRefersToIt` | |
 | Clone detected by heartbeat: GC suspended | covered | `GarbageCollectionTest::testSecondInstanceWithSameIdentitySuspendsGarbageCollection` | |

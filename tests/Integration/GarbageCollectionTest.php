@@ -274,6 +274,38 @@ final class GarbageCollectionTest extends IntegrationTestCase {
 	}
 
 	/**
+	 * An object the store cannot read just now (no read permission, a mount
+	 * with an I/O error) is no proof of damage: neither the audit nor the
+	 * check before an eviction takes it for damaged, and both try again.
+	 */
+	public function testAnObjectTheStoreCannotReadIsNotTakenForDamaged(): void {
+		$uid = $this->createUser();
+		$file = $this->writeFile($uid, 'a.jpg', self::randomContent(150_000));
+		$this->age($file);
+		$this->uploadOnly();
+		$object = $this->objectOfFile($file->getId());
+		$path = $this->objectPathOfKey($object->objectKey);
+		$mode = fileperms($path) & 0777;
+		self::assertTrue(chmod($path, 0));
+		try {
+			$report = Server::get(AuditService::class)->audit();
+			self::assertSame([], $report->problems, implode("\n", $report->problems));
+			self::assertSame(1, $report->contentUnchecked);
+
+			$evictions = $this->evictOnly();
+			self::assertCount(1, $evictions->errors, 'Not evicted, and said why');
+			self::assertSame(ObjectState::PRESENT, Server::get(ObjectRepository::class)->find($object->id)?->state);
+			self::assertSame(\OCA\NcTier\Db\FileState::CACHED, Server::get(\OCA\NcTier\Db\FileIndex::class)->get($file->getId())?->state, 'The file stays local');
+		} finally {
+			chmod($path, $mode);
+		}
+
+		self::assertSame(1, Server::get(AuditService::class)->audit()->contentChecked);
+		$this->evictOnly();
+		$this->assertPlaceholder($this->file($uid, 'a.jpg'));
+	}
+
+	/**
 	 * Each audit hashes only so much. The objects never checked, then those
 	 * checked longest ago, come first, so that every object is checked in turn.
 	 */
