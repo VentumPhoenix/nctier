@@ -43,6 +43,31 @@ test('the sidebar tab shows the state and keeps a cold file local', async ({ pag
 	await expect(page.getByText('It is being brought back from the NAS.')).toBeVisible()
 })
 
+test('cold files are marked as not available while the NAS cannot be reached', async ({ page }) => {
+	// What the server says while the NAS is offline (tests/Integration/WebDavTest.php).
+	await page.route('**/remote.php/dav/**', async (route) => {
+		if (route.request().method() !== 'PROPFIND') {
+			return route.fallback()
+		}
+		const response = await route.fetch()
+		const body = (await response.text()).replaceAll('<nc:nctier-offline>false<', '<nc:nctier-offline>true<')
+		return route.fulfill({ response, body })
+	})
+	await page.route(/\/apps\/nctier\/api\/files\/\d+$/, async (route) => {
+		const response = await route.fetch()
+		return route.fulfill({ response, json: { ...(await response.json()), nasOffline: true } })
+	})
+	// A file no other test keeps local, of the user whose language is German.
+	await login(page, USER_DE, PASSWORD)
+	await openFolder(page, '/Urlaub')
+
+	await expect(action(page, 'kalt.jpg', 'nctier-cold')).toContainText('Nicht verfügbar')
+	await action(page, 'kalt.jpg', 'nctier-cold').click()
+	await expect(page.getByText('Diese Datei liegt auf dem NAS, das gerade nicht erreichbar ist. Versuche es später noch einmal. '
+		+ 'Wenn das länger so bleibt, wende dich an deine Administration.')).toBeVisible()
+	await expect(page.getByRole('button', { name: 'Jetzt zurückholen' })).toBeVisible()
+})
+
 test('the sidebar tab says why a file is not moved', async ({ page }) => {
 	await login(page, USER, PASSWORD)
 	await openFolder(page, '/Holiday')

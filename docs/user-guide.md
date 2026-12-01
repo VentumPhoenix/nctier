@@ -45,6 +45,21 @@ the original; downloading the picture fetches it.
 ## When the NAS is offline
 
 You can browse, upload, edit and delete as usual. Cold files cannot be
-opened until the NAS is back; you get "temporarily unavailable", never a
-broken file. Downloading a folder that holds cold files as a ZIP file is
-refused until then, too.
+opened until the NAS is back; you never get a broken file. While Nextcloud
+knows the NAS is offline, the file list shows **Not available** instead of
+**Cold**, and the Cold storage tab says so.
+
+If you try to open a cold file anyway, Nextcloud tells you why: in a
+notification (the bell at the top), and in the desktop client next to the
+file. The browser itself often only says that the download failed. The
+notification goes away by itself once the NAS is back: then try again. If
+it lasts, contact your administrator.
+
+Downloading a folder that holds cold files as a ZIP file is refused until
+then, too.
+
+## When a file cannot be opened at all
+
+Rarely, the copy of a cold file on the NAS is missing or damaged. Nextcloud
+then says so, and that you should contact your administrator; waiting does
+not help. Your administrator has been told as well.

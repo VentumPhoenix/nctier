@@ -11,8 +11,29 @@ versions with a suffix such as `-beta.1` are pre-releases.
 
 ### Added
 
+- A user who cannot open a cold file is told why and what to do, in their
+  language: that the NAS cannot be reached at the moment, to try again later
+  and, if it lasts, to contact the administrator; or that the file's copy on
+  the NAS is missing or damaged. Sync clients show the message next to the
+  file. As browsers often show only a failed download, the user also gets
+  one Nextcloud notification, however many files fail, which is withdrawn
+  once the NAS is back. While the NAS is known to be offline, the Files app
+  marks cold files as *Not available*, and the Cold storage tab says why.
 - The Cold storage tab says in the user's language why something did not
   work, and what to do, instead of an English error of the server.
+- The log says once when the NAS stops answering and once when it is back.
+
+### Changed
+
+- Opening a cold file whose object the NAS does not have, or not in full,
+  marks the object missing and notifies the administrators, as reading
+  wrong content already did.
+
+### Fixed
+
+- Every download of a cold file while the NAS was offline was logged by
+  Nextcloud as a critical error with a stack trace, "Could not open file …
+  file does seem to exist". Such a file is now logged at the level info.
 
 ## 0.1.0-beta.5 — 2026-12-01
 

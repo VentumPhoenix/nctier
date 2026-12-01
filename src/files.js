@@ -5,6 +5,8 @@
  * nctier in the Files app (design §8.5):
  *
  * - cold files carry a "Cold" mark in the file list, files kept local a pin
+ * - while the NAS cannot be reached, cold files are marked "Not available"
+ *   instead, with what to do (design §10.1)
  * - the "Cold storage" tab of the sidebar shows the state of a file or
  *   folder, keeps it local ("never move to cold storage") and brings a cold
  *   file back
@@ -16,7 +18,7 @@
  * and sidebar tabs that are web components. Each release reads only its
  * own registries, so everything is registered with both.
  */
-import { mdiCloudOutline, mdiPin } from '@mdi/js'
+import { mdiCloudOffOutline, mdiCloudOutline, mdiPin } from '@mdi/js'
 import { getRequestToken } from '@nextcloud/auth'
 import { FileAction, registerDavProperty, registerFileAction } from '@nextcloud/files'
 import { getSidebar, registerFileAction as registerFileActionV4, registerSidebarTab } from '@nextcloud/files-v4'
@@ -26,6 +28,7 @@ import { generateUrl } from '@nextcloud/router'
 
 const svg = (path) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="${path}"/></svg>`
 const COLD_ICON = svg(mdiCloudOutline)
+const OFFLINE_ICON = svg(mdiCloudOffOutline)
 const PIN_ICON = svg(mdiPin)
 const TAB_ID = 'nctier'
 const TAB_TAG = 'nctier-files-sidebar-tab'
@@ -34,10 +37,22 @@ const NAMESPACE = { nc: 'http://nextcloud.org/ns' }
 for (const register of [registerDavProperty, registerDavPropertyV4]) {
 	register('nc:nctier-state', NAMESPACE)
 	register('nc:nctier-pinned', NAMESPACE)
+	register('nc:nctier-offline', NAMESPACE)
 }
 
 const stateOf = (node) => String(node?.attributes?.['nctier-state'] ?? '')
 const isPinned = (node) => String(node?.attributes?.['nctier-pinned'] ?? '') === 'true'
+const isOffline = (node) => String(node?.attributes?.['nctier-offline'] ?? '') === 'true'
+
+/**
+ * Why a cold file cannot be opened while the NAS cannot be reached, and what
+ * to do: the same words as the server's message.
+ */
+const offlineMessage = () => [
+	t('nctier', 'This file is stored on the NAS, which cannot be reached at the moment.'),
+	t('nctier', 'Try again later.'),
+	t('nctier', 'If this lasts, contact your administrator.'),
+].join(' ')
 
 /**
  * Open the "Cold storage" tab of the sidebar for a node.
@@ -53,20 +68,22 @@ function openTab(node) {
 	legacy?.open?.(node.path)
 }
 
-/** The marks in the file list: cold, and kept local. */
+/** The marks in the file list: cold (or not available), and kept local. */
 const MARKS = [
 	{
 		id: 'nctier-cold',
 		order: 90,
-		icon: COLD_ICON,
+		icon: (node) => isOffline(node) ? OFFLINE_ICON : COLD_ICON,
 		shows: (node) => stateOf(node) === 'cold',
-		name: () => t('nctier', 'Cold'),
-		title: () => t('nctier', 'Stored on the NAS. Opening it fetches it from there; its preview is kept here.'),
+		name: (node) => isOffline(node) ? t('nctier', 'Not available') : t('nctier', 'Cold'),
+		title: (node) => isOffline(node)
+			? offlineMessage()
+			: t('nctier', 'Stored on the NAS. Opening it fetches it from there; its preview is kept here.'),
 	},
 	{
 		id: 'nctier-pinned',
 		order: 91,
-		icon: PIN_ICON,
+		icon: () => PIN_ICON,
 		shows: isPinned,
 		name: () => t('nctier', 'Kept local'),
 		title: () => t('nctier', 'Never moved to cold storage'),
@@ -77,9 +94,9 @@ for (const mark of MARKS) {
 	// Version 3: functions of (nodes) and (node).
 	registerFileAction(new FileAction({
 		id: mark.id,
-		displayName: mark.name,
-		title: mark.title,
-		iconSvgInline: () => mark.icon,
+		displayName: (nodes) => mark.name(nodes[0]),
+		title: (nodes) => mark.title(nodes[0]),
+		iconSvgInline: (nodes) => mark.icon(nodes[0]),
 		enabled: (nodes) => nodes.length === 1 && mark.shows(nodes[0]),
 		inline: (node) => mark.shows(node),
 		exec: async (node) => {
@@ -91,9 +108,9 @@ for (const mark of MARKS) {
 	// Version 4: functions of a context ({ nodes, view, folder }).
 	registerFileActionV4({
 		id: mark.id,
-		displayName: mark.name,
-		title: mark.title,
-		iconSvgInline: () => mark.icon,
+		displayName: ({ nodes }) => mark.name(nodes[0]),
+		title: ({ nodes }) => mark.title(nodes[0]),
+		iconSvgInline: ({ nodes }) => mark.icon(nodes[0]),
 		enabled: ({ nodes }) => nodes.length === 1 && mark.shows(nodes[0]),
 		inline: ({ nodes }) => mark.shows(nodes[0]),
 		exec: async ({ nodes }) => {
@@ -172,8 +189,17 @@ function draw(container, state) {
 	status.dataset.state = state.state
 	card.appendChild(status)
 
+	const offline = state.state === 'cold' && state.nasOffline
+	if (offline) {
+		const notice = element('p', offlineMessage(), 'nctier-tab-offline')
+		notice.setAttribute('role', 'status')
+		notice.style.marginBottom = '12px'
+		card.appendChild(notice)
+	}
 	if (state.recalling) {
-		card.appendChild(element('p', t('nctier', 'It is being brought back from the NAS.')))
+		card.appendChild(element('p', offline
+			? t('nctier', 'It will be brought back as soon as the NAS can be reached again.')
+			: t('nctier', 'It is being brought back from the NAS.')))
 	}
 	if (!state.isFolder && !state.eligible && state.notEligibleBecause === 'type') {
 		card.appendChild(element('p', t('nctier', 'Files of this type are not moved to cold storage.')))

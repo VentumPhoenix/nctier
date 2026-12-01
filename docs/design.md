@@ -768,7 +768,7 @@ garbage collection or test objects.
 | browse, previews of tiered photos | works (previews are local) |
 | upload, edit, delete | works (always local) |
 | restore from the trash bin, restore a version | works (placeholders are moved, not read) |
-| open or download a cold file | fails cleanly with 503 (retryable); never wrong bytes |
+| open or download a cold file | fails cleanly with 503 (retryable) and a message for the user; never wrong bytes |
 | download a folder with cold files as a ZIP file | refused with 503 before it starts: the NAS is asked once, because a ZIP file is streamed and a file that cannot be read in the middle would only break it. Without cold files it works |
 | tiering, recall, eviction, GC | pause |
 
@@ -780,6 +780,42 @@ request then closes after the minute or with the connection test of the
 admin page, not with `occ nctier:store:test`. Health checks run every 5 minutes; when the
 store is offline for longer than 30 minutes, administrators are notified; a
 NAS that merely reboots is not worth a message.
+
+**What users are told.** A user who cannot open a cold file learns why and
+what to do, in their language (`ColdFileProblem`):
+
+| Problem | Message |
+|---|---|
+| the NAS cannot be reached | "This file is stored on the NAS, which cannot be reached at the moment. Try again later. If this lasts, contact your administrator." |
+| its object is missing or has the wrong size or content | "This file cannot be opened because its copy on the NAS is missing or damaged. Contact your administrator." The object is marked missing (§9.5), which tells the administrators |
+| anything else (a store that cannot be used, a damaged placeholder) | "This file cannot be opened at the moment because of a problem with the storage. Contact your administrator." |
+
+Visitors of public links get the message without the administrator, who is
+not theirs. The message reaches users three ways:
+
+- **WebDAV.** A plugin asks the NAS before a GET of a cold file starts and
+  answers 503 with the message, and `Retry-After` while the NAS is offline;
+  sync clients show it next to the file. The open that follows does not ask
+  the NAS again. Without the plugin, Nextcloud would answer "Could not open
+  file … file does seem to exist" and log every such download as a critical
+  error with a stack trace. A HEAD request reads nothing and is answered as
+  always: the Files app asks with HEAD before a download and removes a file
+  that fails it from the list, as if it had been deleted.
+- **A notification.** Browsers often show only a failed download, and
+  apps like the PDF viewer or an office suite their own message. So the
+  user also gets a Nextcloud notification, which the desktop client and the
+  mobile apps show too: one for each kind of problem, however many files
+  fail. Those about an offline NAS are withdrawn once it is back. A preview
+  that cannot be made sends none.
+- **The Files app.** While the NAS is known to be offline, cold files are
+  marked *Not available*, and the sidebar says why.
+
+**What is logged.** The outage once when it starts ("The cold storage cannot
+be reached: …", a warning) and once when it ends, by whichever process
+notices it; each file that could not be opened meanwhile at the level info;
+a missing or damaged object as critical. The database records since when
+the NAS cannot be reached, unlike the breaker shared by every process with
+or without Redis: a successful check, or a cold file that opens, ends it.
 
 A tiering run whose store goes away in the middle stops at the first file
 that finds it gone and opens the breaker, instead of waiting for the same
@@ -809,7 +845,8 @@ workers never run the same job twice. Nextcloud must use system cron.
 Administrators get a Nextcloud notification when a problem appears (store
 offline, marker mismatch, missing objects, damaged placeholders, incomplete or
 overdue sweeps, low disk space). The notification is withdrawn once the
-problem is resolved.
+problem is resolved. Users are notified when a cold file of theirs cannot be
+opened (§10.1).
 
 ### 10.3 Commands
 

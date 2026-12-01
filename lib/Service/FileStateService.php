@@ -44,6 +44,7 @@ class FileStateService {
 		private readonly PlaceholderProvider $placeholders,
 		private readonly ObjectRepository $objects,
 		private readonly TieringContext $tiering,
+		private readonly StoreProvider $stores,
 		private readonly Settings $settings,
 		private readonly ITimeFactory $time,
 	) {
@@ -51,7 +52,7 @@ class FileStateService {
 
 	/**
 	 * @return array{fileId: int, isFolder: bool, state: string, recalling: bool, pinned: bool, pinnedVia: ?string,
-	 *     canPin: bool, eligible: bool, notEligibleBecause: ?string}
+	 *     canPin: bool, eligible: bool, notEligibleBecause: ?string, nasOffline: bool}
 	 */
 	public function describe(Node $node): array {
 		$fileId = (int)$node->getId();
@@ -79,6 +80,8 @@ class FileStateService {
 			'canPin' => $this->canPin($node),
 			'eligible' => $eligible,
 			'notEligibleBecause' => $because,
+			// As far as known: cold files cannot be opened then (design §10.1).
+			'nasOffline' => $this->stores->offlineSince() !== null,
 		];
 	}
 

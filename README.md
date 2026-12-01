@@ -43,7 +43,7 @@ from the NAS. Everything that only looks at metadata, including
 | Folders | always stay local, so browsing never waits for the NAS |
 | Files app | cold files carry a cloud; the *Cold storage* tab in a file's details shows its state and has *Never move this file to cold storage* |
 | Opening a cold file | streamed from the NAS (range requests work), then kept locally for a while |
-| NAS offline | cold files fail with a retryable error (HTTP 503), never with wrong data |
+| NAS offline | cold files fail with a retryable error (HTTP 503), never with wrong data; users are told why and what to do, and the Files app marks cold files as not available |
 
 The full design, including every safety argument, is in
 [docs/design.md](docs/design.md).
@@ -145,7 +145,9 @@ Administrators get a Nextcloud notification for every problem nctier detects,
 and the admin page lists them.
 
 - **NAS offline**: cold files fail with HTTP 503 until it is back; nothing
-  else is affected. Tiering, recalls and cleanup pause.
+  else is affected. Users are told why, in a notification and by sync
+  clients next to the file, and to contact you if it lasts. Tiering, recalls
+  and cleanup pause.
 - **Data missing on the NAS**: `occ nctier:audit` lists the affected files.
   Tiering and cleanup pause until the data is restored (for example from a
   ZFS snapshot) or the loss is accepted: delete the affected files in

@@ -104,6 +104,10 @@ trait HttpClient {
 		if ($body !== null) {
 			curl_setopt($curl, CURLOPT_POSTFIELDS, $body);
 		}
+		if ($method === 'HEAD') {
+			// Otherwise curl waits for the body that Content-Length announces.
+			curl_setopt($curl, CURLOPT_NOBODY, true);
+		}
 		$response = curl_exec($curl);
 		if (!is_string($response)) {
 			self::fail($method . ' ' . $url . ' failed: ' . curl_error($curl));

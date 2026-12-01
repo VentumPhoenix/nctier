@@ -16,10 +16,11 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use Psr\Log\LoggerInterface;
 
 /**
- * Records that the store returned wrong bytes for an object (design §5.5,
- * §7.3). The object is marked missing, like one the audit cannot find: garbage
- * collection and tiering pause, administrators are told, and the audit names
- * the files that need it (§9.5).
+ * Records that the store returned wrong bytes for an object, or does not
+ * have it in full (design §5.5, §7.3, §10.1). The object is marked missing,
+ * like one the audit cannot find: garbage collection and tiering pause,
+ * administrators are told, and the audit names the files that need it
+ * (§9.5).
  */
 class DamagedObjects {
 	public function __construct(
@@ -31,7 +32,7 @@ class DamagedObjects {
 	}
 
 	public function report(Placeholder $placeholder, string $path, string $message): void {
-		$this->logger->critical('Remote object {key} of {path} is damaged: {message}. Tiering and garbage collection are paused; run occ nctier:audit.', [
+		$this->logger->critical('Object {key} of {path} on the cold storage is missing or damaged ({message}). Tiering and garbage collection are paused; run occ nctier:audit.', [
 			'app' => 'nctier', 'key' => $placeholder->objectKey, 'path' => $path, 'message' => $message,
 		]);
 		try {

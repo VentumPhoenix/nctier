@@ -12,6 +12,8 @@ namespace OCA\NcTier\Service;
 use OCA\NcTier\Db\EventLog;
 use OCA\NcTier\Db\ObjectRepository;
 use OCA\NcTier\Db\RecallQueue;
+use OCA\NcTier\Notification\UserNotices;
+use OCA\NcTier\Placeholder\InvalidPlaceholderException;
 use OCA\NcTier\Placeholder\Placeholder;
 use OCA\NcTier\Placeholder\PlaceholderFile;
 use OCA\NcTier\Storage\TieringWrapper;
@@ -20,6 +22,7 @@ use OCA\NcTier\Stream\ContentMismatchException;
 use OCA\NcTier\Stream\ObjectReadStream;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\IHomeStorage;
+use OCP\Files\Storage\IStorage;
 use OCP\ICache;
 use OCP\ICacheFactory;
 use OCP\IConfig;
@@ -39,6 +42,9 @@ class TieringContext {
 
 	/** @var list<array{storage: int, path: string, objectId: int, size: int, mtime: int}> */
 	private array $newCopies = [];
+
+	/** @var array<string, true> objects the store has just answered for (problemOpening) */
+	private array $answered = [];
 
 	public function __construct(
 		private readonly PlaceholderProvider $placeholders,
@@ -66,28 +72,18 @@ class TieringContext {
 	 * @return resource|false
 	 */
 	public function openCold(TieringWrapper $storage, string $path, Placeholder $placeholder) {
-		if ($this->stores->isMarkedDown()) {
-			$this->logger->info('Cold file not available, store is offline: {path}', ['app' => 'nctier', 'path' => $path, 'reason' => $this->stores->downReason()]);
+		$key = $placeholder->objectKey;
+		if (isset($this->answered[$key])) {
+			unset($this->answered[$key]);
+		} elseif (($problem = $this->check($storage, $path, $placeholder)) !== null) {
+			$this->tellUserAbout($problem, $storage, $path);
 			return false;
 		}
 		try {
 			$store = $this->stores->storeFor($placeholder);
-			$stat = $store->stat($placeholder->objectKey);
-		} catch (StoreUnavailableException $e) {
-			$this->stores->markDown($e->getMessage());
-			$this->logger->warning('Cold storage unreachable while opening {path}: {message}', ['app' => 'nctier', 'path' => $path, 'message' => $e->getMessage()]);
-			return false;
 		} catch (\Throwable $e) {
-			$this->logger->error('Cannot open cold file {path}', ['app' => 'nctier', 'path' => $path, 'exception' => $e]);
-			return false;
-		}
-		if ($stat === null || $stat->size !== $placeholder->size) {
-			$this->logger->critical('Remote object {key} for {path} is {problem}', [
-				'app' => 'nctier',
-				'key' => $placeholder->objectKey,
-				'path' => $path,
-				'problem' => $stat === null ? 'missing' : 'the wrong size (' . $stat->size . ' instead of ' . $placeholder->size . ')',
-			]);
+			$this->logger->error('Cold file {path} on {storage} not opened: {message}', ['app' => 'nctier', 'path' => $path, 'storage' => $storage->getId(), 'message' => $e->getMessage(), 'exception' => $e]);
+			$this->tellUserAbout(ColdFileProblem::FAILED, $storage, $path);
 			return false;
 		}
 
@@ -96,30 +92,139 @@ class TieringContext {
 		$logger = $this->logger;
 		$stores = $this->stores;
 		$container = $this->container;
-		$key = $placeholder->objectKey;
+		$tell = fn (string $problem): string => $this->tellUserAbout($problem, $storage, $path);
 		return ObjectReadStream::open(
 			$store->rangeReader($key),
 			$placeholder->size,
 			$placeholder->sha256,
-			static function (string $message, ?\Throwable $previous) use ($logger, $stores, $container, $placeholder, $key, $path): void {
-				if ($previous instanceof StoreUnavailableException) {
-					$stores->markDown($previous->getMessage());
-				}
+			static function (string $message, ?\Throwable $previous) use ($logger, $stores, $container, $tell, $placeholder, $key, $path): void {
 				if ($previous instanceof ContentMismatchException) {
 					$container->get(DamagedObjects::class)->report($placeholder, $path, $message);
+					$tell(ColdFileProblem::DAMAGED);
 					return;
 				}
-				$level = str_contains($message, 'SHA-256') ? 'critical' : 'error';
-				$logger->log($level, 'Reading cold object {key} for {path} failed: {message}', [
+				$offline = $previous instanceof StoreUnavailableException;
+				if ($offline) {
+					// Logged once for the whole outage.
+					$stores->markDown($previous->getMessage());
+					$tell(ColdFileProblem::OFFLINE);
+				}
+				$logger->log($offline ? 'info' : 'error', 'Reading cold object {key} for {path} failed: {message}', [
 					'app' => 'nctier', 'key' => $key, 'path' => $path, 'message' => $message, 'exception' => $previous,
 				]);
 			},
 		);
 	}
 
+	/**
+	 * Before a web request reads a file (Dav\ColdFilePlugin): if it is a cold
+	 * file that cannot be read now, why not, as a ColdFileProblem. Logged and
+	 * told to the user like a failed open. Null for every other file, and for
+	 * a cold file whose store answered: opening it then does not ask the
+	 * store again.
+	 *
+	 * @param string $name the file's name as the user sees it
+	 */
+	public function problemOpening(IStorage $storage, string $internalPath, string $name, int $fileId): ?string {
+		$located = TieringWrapper::below($storage, $internalPath);
+		if ($located === null) {
+			return null;
+		}
+		[$wrapper, $path] = $located;
+		try {
+			$placeholder = $wrapper->probe($path);
+		} catch (InvalidPlaceholderException $e) {
+			$this->reportDamaged($wrapper, $path, $e);
+			return $this->tellUser(ColdFileProblem::FAILED, $name, $fileId);
+		}
+		if ($placeholder === null) {
+			return null;
+		}
+		$problem = $this->check($wrapper, $path, $placeholder);
+		if ($problem !== null) {
+			return $this->tellUser($problem, $name, $fileId);
+		}
+		$this->answered[$placeholder->objectKey] = true;
+		return null;
+	}
+
+	/**
+	 * Can the store serve this cold file now? Asks it for the size of the
+	 * object, unless the breaker is open; logs what it finds. An object the
+	 * store does not have, or not in full, is reported like one that turned
+	 * out damaged while reading: administrators are told.
+	 *
+	 * @return ?string a ColdFileProblem, or null if it can
+	 */
+	private function check(TieringWrapper $storage, string $path, Placeholder $placeholder): ?string {
+		$context = ['app' => 'nctier', 'path' => $path, 'storage' => $storage->getId()];
+		if ($this->stores->isMarkedDown()) {
+			$this->logger->info('Cold file {path} on {storage} not opened: the cold storage cannot be reached', $context);
+			return ColdFileProblem::OFFLINE;
+		}
+		try {
+			$stat = $this->stores->storeFor($placeholder)->stat($placeholder->objectKey);
+		} catch (StoreUnavailableException $e) {
+			// Logged once for the whole outage.
+			$this->stores->markDown($e->getMessage());
+			$this->logger->info('Cold file {path} on {storage} not opened: the cold storage cannot be reached', $context);
+			return ColdFileProblem::OFFLINE;
+		} catch (\Throwable $e) {
+			$this->logger->error('Cold file {path} on {storage} not opened: {message}', $context + ['message' => $e->getMessage(), 'exception' => $e]);
+			return ColdFileProblem::FAILED;
+		}
+		if ($stat === null || $stat->size !== $placeholder->size) {
+			$this->container->get(DamagedObjects::class)->report($placeholder, $path, $stat === null
+				? 'missing'
+				: sprintf('%d bytes instead of %d', $stat->size, $placeholder->size));
+			return ColdFileProblem::DAMAGED;
+		}
+		if ($this->stores->offlineSince() !== null) {
+			// It answered: the outage is over.
+			$this->stores->markUp();
+		}
+		return null;
+	}
+
+	/**
+	 * @return string $problem
+	 */
+	private function tellUserAbout(string $problem, TieringWrapper $storage, string $path): string {
+		$fileId = 0;
+		try {
+			$fileId = max(0, (int)$storage->getCache()->getId($path));
+		} catch (\Throwable) {
+			// Only for the link in the notification.
+		}
+		return $this->tellUser($problem, basename($path), $fileId);
+	}
+
+	/**
+	 * Tell the user of this request, if any, why a cold file did not open. A
+	 * preview that cannot be made is no file the user tried to open.
+	 *
+	 * @return string $problem
+	 */
+	private function tellUser(string $problem, string $name, int $fileId): string {
+		if ($this->isPreviewRequest()) {
+			return $problem;
+		}
+		try {
+			$this->container->get(UserNotices::class)->couldNotOpen($problem, $name, $fileId);
+		} catch (\Throwable $e) {
+			$this->logger->debug('Could not tell the user why a cold file did not open', ['app' => 'nctier', 'exception' => $e]);
+		}
+		return $problem;
+	}
+
 	public function recallNow(TieringWrapper $storage, string $path, Placeholder $placeholder): bool {
 		try {
 			return $this->container->get(RecallService::class)->recallInPlace($storage, $path, $placeholder, false);
+		} catch (StoreUnavailableException $e) {
+			// The outage itself is logged once, when it starts.
+			$this->logger->info('Could not bring {path} back from cold storage: {message}', ['app' => 'nctier', 'path' => $path, 'message' => $e->getMessage()]);
+			$this->tellUserAbout(ColdFileProblem::OFFLINE, $storage, $path);
+			return false;
 		} catch (\Throwable $e) {
 			$this->logger->warning('Could not bring {path} back from cold storage: {message}', ['app' => 'nctier', 'path' => $path, 'message' => $e->getMessage(), 'exception' => $e]);
 			return false;

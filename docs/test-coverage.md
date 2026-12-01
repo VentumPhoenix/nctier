@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-All 256 scenarios below are covered. The §14 table only refers back to
+All 263 scenarios below are covered. The §14 table only refers back to
 rows elsewhere and is not counted.
 
 ## Read this first
@@ -223,6 +223,7 @@ Fix them along with the tests.
 | Cache budget exhausted: background recall skipped, file still readable | covered | `RecallTest::testOverTheCacheBudgetFilesAreReadButNotBroughtBack` | |
 | Corrupt download: aborted, placeholder intact, no temp file | covered | `FailureModesTest::testCorruptObjectIsNeverServedInFull` | |
 | Damaged object found by a recall or a full read: marked missing, health problem, tiering paused, audit names the file; repaired from a snapshot, everything resumes | covered | `RecallTest::testDamagedObjectPausesTieringUntilItIsRepaired` | |
+| Opening a cold file whose object the NAS does not have: the user is told to contact the administrator, without `Retry-After`; the object is marked missing, administrators are notified | covered | `WebDavTest::testAColdFileWhoseObjectIsMissingSaysSoAndTellsTheAdministrators` | |
 | A download that ends early is not treated as damage | covered | `ObjectReadStreamTest::testTruncatedObjectFails` | |
 | File overwritten, or replaced by another cold file, during the download: recall aborts, what is there now is kept | covered | `RecallTest::testFileChangedDuringTheDownloadIsLeftAlone` | |
 | Crash at `recall.downloaded`, `recall.after_rename` | covered | `FailureModesTest::testCrashDuringRecallLeavesPlaceholder`, `ModelBasedTest` | |
@@ -343,11 +344,17 @@ Fix them along with the tests.
 | Content edited away or deleted while offline is kept as version or trash item | covered | `WebDavTest::testNasOfflineOverHttp` | |
 | Previews of tiered photos while offline | covered | `PolicyTest::testPreviewsMadeBeforeTieringAreShownWhileTheNasIsOffline` | |
 | Browsing a folder of cold files, restoring a cold file from the trash bin and restoring a cold version work offline and show the right state; the content waits for the NAS | covered | `WebDavTest::testBrowsingAndRestoringNeedNoNas` | |
-| A ZIP download with cold files while offline is refused with 503 before it starts (also `?accept=zip` of the Files app), never a broken ZIP file; folders and selections without cold files download as always | covered | `WebDavTest::testZipDownloadWhileTheNasIsOfflineFailsBeforeItStarts` | |
+| A ZIP download with cold files while offline is refused with 503 and a message before it starts (also `?accept=zip` of the Files app), never a broken ZIP file; folders and selections without cold files download as always | covered | `WebDavTest::testZipDownloadWhileTheNasIsOfflineFailsBeforeItStarts` | |
 | Tiering, recall, eviction, GC pause and resume | covered | `FailureModesTest::testEverythingThatNeedsTheNasPausesAndResumes` | |
 | Circuit breaker fails fast and closes again after a successful health check | covered | `FailureModesTest::testCircuitBreakerOpensOnFailureAndClosesWhenTheNasAnswers` | |
 | The NAS goes away in the middle of a run: uploads and evictions stop at the first file that finds it gone and open the breaker | covered | `FailureModesTest::testARunStopsWhenTheNasGoesAwayInTheMiddle` | |
 | Offline longer than 30 minutes: administrators notified, not before; withdrawn once back | covered | `NotificationsTest::testOfflineNasIsNotifiedOnlyWhenItStaysOffline` | |
+| A cold file that cannot be read: 503 with a message that says why and what to do, `Retry-After`; a HEAD request is answered as always | covered | `WebDavTest::testNasOfflineOverHttp` | |
+| The message in the user's language, also while the breaker is open; no error logged for the downloads, the outage logged once when it starts and once when it ends | covered | `WebDavTest::testAColdFileThatCannotBeOpenedSaysWhyInTheLanguageOfTheUser` | |
+| A user whose cold files did not open is notified once, however many fail, with a link to the first; withdrawn once the NAS is back | covered | `NotificationsTest::testAUserWhoseColdFileDidNotOpenIsToldOnceUntilTheNasIsBack` | |
+| The notification says what happened and what to do, in the user's language, also for a ZIP download and a missing object | covered | `NotificationsTest::testTheUserIsToldWhatHappenedAndWhatToDo` | |
+| While the NAS is known to be offline, the Files app marks cold files as not available and the sidebar says why; back to normal once it is | covered | `WebDavTest::testTheFilesAppShowsWhileTheNasCannotBeReached`, `tests/e2e/ui.spec.mjs` ("cold files are marked as not available …") | |
+| The outage is recorded until a health check, or a cold file that opens, finds the NAS again | covered | `FailureModesTest::testCircuitBreakerOpensOnFailureAndClosesWhenTheNasAnswers`, `testAColdFileThatOpensEndsTheOutage` | |
 
 ### Background jobs and notifications
 

@@ -24,6 +24,7 @@ use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
 use OCP\AppFramework\Bootstrap\IRegistrationContext;
+use OCP\BeforeSabrePubliclyLoadedEvent;
 use OCP\Files\Events\BeforeFileSystemSetupEvent;
 use OCP\Files\Events\BeforeZipCreatedEvent;
 use OCP\Files\Events\Node\BeforeNodeReadEvent;
@@ -43,8 +44,10 @@ class Application extends App implements IBootstrap {
 		$context->registerEventListener(BeforeFileSystemSetupEvent::class, FilesystemSetupListener::class);
 		$context->registerEventListener(BeforeNodeReadEvent::class, AccessListener::class);
 		$context->registerNotifierService(Notifier::class);
-		// The Files app: cold or hot, and keeping files local (design §8.5).
+		// The Files app: cold or hot, and keeping files local (design §8.5);
+		// what users are told when a cold file cannot be read (§10.1).
 		$context->registerEventListener(SabrePluginAddEvent::class, SabrePluginListener::class);
+		$context->registerEventListener(BeforeSabrePubliclyLoadedEvent::class, SabrePluginListener::class);
 		$context->registerEventListener(LoadAdditionalScriptsEvent::class, FilesScriptsListener::class);
 		$context->registerEventListener(LoadSidebar::class, FilesScriptsListener::class);
 		foreach ([NodeCopiedEvent::class, NodeRenamedEvent::class, NodeRestoredEvent::class, NodeWrittenEvent::class, NodeTouchedEvent::class] as $event) {

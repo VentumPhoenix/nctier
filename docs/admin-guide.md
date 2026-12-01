@@ -206,6 +206,11 @@ Users see which files are cold and can keep files local; see the
   NAS, the last sweep and health check, and problems.
 - Administrators get a Nextcloud notification for every problem, once. An
   offline NAS is reported after 30 minutes, not at every reboot.
+- The log (*Administration settings → Logging*, or `data/nextcloud.log`)
+  has one warning when the NAS cannot be reached any more, "The cold
+  storage cannot be reached: …", and one when it is back. Each file a user
+  could not open meanwhile is logged at the level *info*, which Nextcloud
+  writes only with `'loglevel' => 1` or lower in `config.php`.
 - On the command line: `occ nctier:status`, `occ nctier:tier --dry-run`,
   and `occ nctier:inspect <path>` for what one file is.
 
@@ -217,6 +222,14 @@ working, and so does restoring from the trash bin. Downloading a folder with
 cold files as a ZIP file is refused until then. Tiering, recalls and
 cleanup pause and resume by themselves.
 
+Users are told what happened, in their language: "This file is stored on
+the NAS, which cannot be reached at the moment. Try again later. If this
+lasts, contact your administrator." Sync clients show it next to the file.
+As browsers often show only a failed download, each user who tried also
+gets one Nextcloud notification, which is withdrawn once the NAS is back,
+and the Files app marks cold files as *Not available*. Visitors of public
+links get the message without the administrator.
+
 **Login refused.** The password or key is wrong; nctier says so and does not
 treat it as an offline NAS. Fix it on the admin page. If the NAS then still
 seems offline, OpenSSH may be refusing connections for a while after the
@@ -226,6 +239,9 @@ failed logins (see 3.).
 NAS by a random key, not by the file name, and never changes one. Do not
 rename, edit or delete them there: an object that is gone or has other
 content counts as missing. `occ nctier:audit` lists the files affected.
+A user who opens one of them is told that its copy on the NAS is missing or
+damaged and to contact you; the object counts as missing from then on, and
+you get a notification.
 Tiering and cleanup pause until the data is back, for example from a ZFS
 snapshot, or until you accept the loss: delete the affected files in
 Nextcloud (also from the trash bin), run `occ nctier:sweep`, then

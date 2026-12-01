@@ -12,10 +12,14 @@ namespace OCA\NcTier\Tests\Integration;
 use OCA\Files_Trashbin\Trash\ITrashManager;
 use OCA\Files_Versions\Versions\IVersionManager;
 use OCA\NcTier\BackgroundJob\RecallJob;
+use OCA\NcTier\Db\ObjectRepository;
+use OCA\NcTier\Db\ObjectState;
 use OCA\NcTier\Db\RecallQueue;
 use OCA\NcTier\Service\FaultInjector;
+use OCA\NcTier\Service\HealthService;
 use OCA\NcTier\Store\StoreConfig;
 use OCP\Constants;
+use OCP\IConfig;
 use OCP\IUserManager;
 use OCP\Server;
 use OCP\Share\IManager as IShareManager;
@@ -390,6 +394,12 @@ final class WebDavTest extends IntegrationTestCase {
 			$response = $this->dav('GET', $uid, 'a.jpg');
 			self::assertSame(503, $response['status'], 'A cold file must fail with a retryable error while the NAS is offline');
 			self::assertFalse(str_contains($response['body'], 'NCTIER-PLACEHOLDER'), 'Placeholder bytes must never be served');
+			self::assertStringContainsString('<s:message>This file is stored on the NAS, which cannot be reached at the moment. Try again later. '
+				. 'If this lasts, contact your administrator.</s:message>', $response['body'], 'The user learns why, and what to do');
+			self::assertSame('60', $response['headers']['retry-after'] ?? null);
+			// The Files app asks with HEAD before a download, and takes a file
+			// that fails it for deleted: it would vanish from the list.
+			self::assertSame(200, $this->dav('HEAD', $uid, 'a.jpg')['status'], 'HEAD reads nothing and is left alone');
 			self::assertSame($before, $this->snapshot($uid, ['a.jpg']), 'Listing must keep working unchanged');
 
 			self::assertSame(201, $this->dav('PUT', $uid, 'new.jpg', 'uploaded while offline')['status']);
@@ -524,6 +534,7 @@ final class WebDavTest extends IntegrationTestCase {
 			$refused = $this->dav('GET', $uid, 'Trip', null, ['Accept' => 'application/zip']);
 			self::assertSame(503, $refused['status'], 'Refused before the first byte');
 			self::assertStringStartsNotWith('PK', $refused['body'], 'No ZIP file');
+			self::assertStringContainsString('Some of the files are stored on the NAS, which cannot be reached at the moment.', $refused['body']);
 			self::assertSame(503, $this->request('GET', $this->davUrl($uid, 'Trip') . '?accept=zip', $uid)['status'], 'Also the way the Files app asks');
 
 			self::assertSame(200, $this->dav('GET', $uid, 'Notes', null, ['Accept' => 'application/zip'])['status'], 'No cold file, no NAS needed');
@@ -536,6 +547,90 @@ final class WebDavTest extends IntegrationTestCase {
 		}
 
 		self::assertSame(200, $this->dav('GET', $uid, 'Trip', null, ['Accept' => 'application/zip'])['status'], 'Works again once the NAS is back');
+	}
+
+	/**
+	 * Over WebDAV, sync clients show the message next to the file: in the
+	 * user's language. The outage is logged once when it starts and once
+	 * when it ends; the failed downloads themselves are no errors of the
+	 * server, which Nextcloud would log as critical, each with a stack trace.
+	 */
+	public function testAColdFileThatCannotBeOpenedSaysWhyInTheLanguageOfTheUser(): void {
+		$uid = $this->createUser();
+		Server::get(IConfig::class)->setUserValue($uid, 'core', 'lang', 'de');
+		$this->coldFile($uid, 'a.jpg');
+		$this->coldFile($uid, 'b.jpg');
+		$config = $this->stores->config();
+		$log = $this->logEnd();
+
+		$this->stores->saveConfig(new StoreConfig('local', ['path' => '/srv/nas/not-mounted-' . bin2hex(random_bytes(3))]));
+		try {
+			$first = $this->dav('GET', $uid, 'a.jpg');
+			$second = $this->dav('GET', $uid, 'b.jpg');
+		} finally {
+			$this->stores->saveConfig($config);
+			$this->nasIsBack();
+		}
+
+		self::assertSame(503, $first['status']);
+		self::assertStringContainsString('<s:message>Diese Datei liegt auf dem NAS, das gerade nicht erreichbar ist. Versuche es später noch einmal. '
+			. 'Wenn das länger so bleibt, wende dich an deine Administration.</s:message>', $first['body']);
+		self::assertSame(503, $second['status'], 'Also while the circuit breaker is open');
+		self::assertStringContainsString('Diese Datei liegt auf dem NAS', $second['body']);
+
+		$entries = $this->loggedSince($log);
+		$messages = static fn (callable $filter): array => array_values(array_map(static fn (array $entry): string => (string)($entry['message'] ?? ''), array_filter($entries, $filter)));
+		self::assertSame([], $messages(static fn (array $entry): bool => ($entry['user'] ?? '') === $uid && (int)($entry['level'] ?? 0) >= 3),
+			'No error, let alone a critical one, for a download the NAS cannot serve');
+		self::assertCount(1, $messages(static fn (array $entry): bool => str_contains((string)($entry['message'] ?? ''), 'The cold storage cannot be reached')), 'The outage is logged once');
+		self::assertCount(1, $messages(static fn (array $entry): bool => str_contains((string)($entry['message'] ?? ''), 'The cold storage can be reached again')), 'and its end');
+	}
+
+	/**
+	 * While the NAS cannot be reached, the Files app marks cold files as not
+	 * available, and the sidebar says why (src/files.js).
+	 */
+	public function testTheFilesAppShowsWhileTheNasCannotBeReached(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'Album/a.jpg');
+		$this->writeFile($uid, 'Album/hot.txt', 'not tiered');
+		$fileId = $this->file($uid, 'Album/a.jpg')->getId();
+		self::assertSame(['a.jpg' => 'false', 'hot.txt' => 'false'], $this->listedOffline($uid, 'Album'));
+		self::assertFalse($this->appApi('GET', '/api/files/' . $fileId, $uid)['json']['nasOffline'] ?? null);
+		$config = $this->stores->config();
+
+		$this->stores->saveConfig(new StoreConfig('local', ['path' => '/srv/nas/not-mounted-' . bin2hex(random_bytes(3))]));
+		try {
+			self::assertSame(503, $this->dav('GET', $uid, 'Album/a.jpg')['status']);
+			self::assertSame(['a.jpg' => 'true', 'hot.txt' => 'true'], $this->listedOffline($uid, 'Album'), 'Known to be offline once a file did not open');
+			self::assertTrue($this->appApi('GET', '/api/files/' . $fileId, $uid)['json']['nasOffline'] ?? null);
+		} finally {
+			$this->stores->saveConfig($config);
+			$this->nasIsBack();
+		}
+
+		self::assertSame(['a.jpg' => 'false', 'hot.txt' => 'false'], $this->listedOffline($uid, 'Album'), 'and no longer once it is back');
+		self::assertFalse($this->appApi('GET', '/api/files/' . $fileId, $uid)['json']['nasOffline'] ?? null);
+	}
+
+	/**
+	 * The NAS answers, but no longer has a file's object: nothing the user
+	 * can wait out. The message says so, and the object is marked missing,
+	 * which pauses tiering and garbage collection and tells the
+	 * administrators (design §9.5, §10.1).
+	 */
+	public function testAColdFileWhoseObjectIsMissingSaysSoAndTellsTheAdministrators(): void {
+		$uid = $this->createUser();
+		$placeholder = $this->coldFile($uid, 'lost.jpg');
+		unlink($this->objectPath($placeholder));
+
+		$response = $this->dav('GET', $uid, 'lost.jpg');
+		self::assertSame(503, $response['status']);
+		self::assertStringContainsString('<s:message>This file cannot be opened because its copy on the NAS is missing or damaged. '
+			. 'Contact your administrator.</s:message>', $response['body']);
+		self::assertArrayNotHasKey('retry-after', $response['headers'], 'Waiting does not help');
+		self::assertSame(ObjectState::MISSING, Server::get(ObjectRepository::class)->findByKey($placeholder->storeId, $placeholder->objectKey)?->state);
+		self::assertArrayHasKey('objects-missing', Server::get(HealthService::class)->problems(false), 'Administrators are notified');
 	}
 
 	public function testSharesAndPublicLinksServeColdFiles(): void {
@@ -626,6 +721,31 @@ final class WebDavTest extends IntegrationTestCase {
 			['OCS-APIREQUEST' => 'true', 'Accept' => 'application/json', 'Content-Type' => 'application/json']);
 		self::assertSame(200, $response['status'], $response['body']);
 		self::assertStringContainsString('"ok":true', $response['body']);
+	}
+
+	/**
+	 * nc:nctier-offline of the files in a folder, from one PROPFIND.
+	 *
+	 * @return array<string, string>
+	 */
+	private function listedOffline(string $uid, string $folder): array {
+		$body = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns"><d:prop><nc:nctier-offline/></d:prop></d:propfind>';
+		$response = $this->dav('PROPFIND', $uid, $folder, $body, ['Depth' => '1', 'Content-Type' => 'application/xml']);
+		self::assertSame(207, $response['status'], $response['body']);
+		$document = new \DOMDocument();
+		self::assertTrue($document->loadXML($response['body']));
+		$xpath = new \DOMXPath($document);
+		$xpath->registerNamespace('d', 'DAV:');
+		$xpath->registerNamespace('nc', 'http://nextcloud.org/ns');
+		$seen = [];
+		foreach ($xpath->query('//d:response') as $entry) {
+			$value = (string)$xpath->evaluate('string(d:propstat[contains(d:status, " 200 ")]/d:prop/nc:nctier-offline)', $entry);
+			if ($value !== '') {
+				$seen[basename(rawurldecode((string)$xpath->evaluate('string(d:href)', $entry)))] = $value;
+			}
+		}
+		ksort($seen);
+		return $seen;
 	}
 
 	/**

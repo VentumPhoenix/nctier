@@ -308,8 +308,10 @@ final class FailureModesTest extends IntegrationTestCase {
 
 		$this->stores->saveConfig(new StoreConfig('local', ['path' => '/srv/nas/not-mounted-' . bin2hex(random_bytes(3))]));
 		$this->stores->markUp();
+		self::assertNull($this->stores->offlineSince());
 		self::assertFalse($recall->recallFile($fileId, false)->isDone());
 		self::assertTrue($this->stores->isMarkedDown());
+		self::assertEqualsWithDelta(time(), $this->stores->offlineSince(), 60, 'The outage is recorded, for what users see');
 
 		// The NAS is back, but until a check confirms it, requests fail fast.
 		$this->stores->saveConfig($online);
@@ -319,8 +321,25 @@ final class FailureModesTest extends IntegrationTestCase {
 
 		$this->runJob(\OCA\NcTier\BackgroundJob\HealthJob::class);
 		self::assertFalse($this->stores->isMarkedDown(), 'A successful health check closes the breaker');
+		self::assertNull($this->stores->offlineSince(), 'and ends the outage');
 		self::assertTrue($recall->recallFile($fileId, false)->isDone());
 		self::assertSame($content, file_get_contents($this->physicalPath($this->file($uid, 'a.jpg'))));
+	}
+
+	/**
+	 * A cold file that opens ends an outage that nobody has seen end yet:
+	 * without a shared cache, the web server learns of a NAS that is back
+	 * only that way, or from the connection test of the admin page.
+	 */
+	public function testAColdFileThatOpensEndsTheOutage(): void {
+		$uid = $this->createUser();
+		$this->coldFile($uid, 'a.jpg', $content = self::randomContent(200_000));
+		// Recorded by another process, whose breaker has closed again.
+		$this->settings->set('offline_since', (string)(time() - 600));
+		self::assertNotNull($this->stores->offlineSince());
+
+		self::assertSame($content, $this->file($uid, 'a.jpg')->getContent());
+		self::assertNull($this->stores->offlineSince());
 	}
 
 	private function tryRead(string $uid, string $path): ?string {

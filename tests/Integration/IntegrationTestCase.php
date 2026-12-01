@@ -29,6 +29,8 @@ use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
+use OCP\IAppConfig;
+use OCP\IConfig;
 use OCP\IDBConnection;
 use OCP\IUserManager;
 use OCP\IUserSession;
@@ -79,13 +81,13 @@ abstract class IntegrationTestCase extends TestCase {
 		}
 		$this->storeDir = '/srv/nas/it-' . bin2hex(random_bytes(5));
 		$this->useLocalStore($this->storeDir);
-		$this->stores->markUp();
+		$this->nasCanBeReached();
 	}
 
 	protected function tearDown(): void {
 		$this->settings->set('fault_points', '');
 		\OCA\NcTier\Service\FaultInjector::clearHooks();
-		$this->stores->markUp();
+		$this->nasCanBeReached();
 		$this->logout();
 		foreach ($this->users as $uid) {
 			Server::get(IUserManager::class)->get($uid)?->delete();
@@ -94,6 +96,52 @@ abstract class IntegrationTestCase extends TestCase {
 		$this->passwords = [];
 		self::removeTree($this->storeDir);
 		parent::tearDown();
+	}
+
+	/**
+	 * Close the breaker, and end an outage that the web server or another
+	 * process recorded: this process keeps the app config it has read, which
+	 * a process of its own, like the next cron run, would read afresh.
+	 */
+	protected function nasCanBeReached(): void {
+		Server::get(IAppConfig::class)->clearCache();
+		$this->stores->markUp();
+	}
+
+	/**
+	 * Where Nextcloud's log ends now: pass it to loggedSince().
+	 */
+	protected function logEnd(): int {
+		clearstatcache();
+		$size = @filesize(self::logFile());
+		return $size === false ? 0 : $size;
+	}
+
+	/**
+	 * What Nextcloud logged after $from (logEnd()), by any process.
+	 *
+	 * @return list<array<string, mixed>>
+	 */
+	protected function loggedSince(int $from): array {
+		$handle = @fopen(self::logFile(), 'rb');
+		if ($handle === false) {
+			self::fail('Cannot read the log ' . self::logFile());
+		}
+		fseek($handle, $from);
+		$entries = [];
+		while (($line = fgets($handle)) !== false) {
+			$entry = json_decode($line, true);
+			if (is_array($entry)) {
+				$entries[] = $entry;
+			}
+		}
+		fclose($handle);
+		return $entries;
+	}
+
+	private static function logFile(): string {
+		$config = Server::get(IConfig::class);
+		return $config->getSystemValueString('logfile', $config->getSystemValueString('datadirectory', \OC::$SERVERROOT . '/data') . '/nextcloud.log');
 	}
 
 	protected function useLocalStore(string $dir): void {
@@ -429,8 +477,9 @@ abstract class IntegrationTestCase extends TestCase {
 		$result = $qb->executeQuery();
 		$settings = [];
 		while ($row = $result->fetch()) {
-			// Written by nctier itself; web requests do not depend on them.
-			if (!in_array($row['configkey'], ['health', 'last_gc', 'last_tier_run'], true)) {
+			// Written by nctier itself, also in the web server; web requests
+			// show the state of the NAS from them, nothing else.
+			if (!in_array($row['configkey'], ['health', 'last_gc', 'last_tier_run', 'offline_since', 'users_told_offline'], true)) {
 				$settings[$row['configkey']] = $row['configvalue'];
 			}
 		}
