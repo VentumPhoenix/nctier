@@ -7,15 +7,22 @@
 All notable changes to nctier. Versions follow [Semantic Versioning](https://semver.org/);
 versions with a suffix such as `-beta.1` are pre-releases.
 
-## Unreleased
+## 0.1.0-beta.5 — 2026-12-01
 
-### Changed
+Fifth beta: cold files on an SFTP NAS are read about six times as fast,
+the weekly audit checks the content of objects too, and a review of
+security: what nctier writes to an SFTP NAS is for the NAS user only,
+credentials can be given to occ as files, and changes on the admin page go
+to Nextcloud's audit log. Several fixes keep a slow NAS, a file it cannot
+read just now or a connection that times out from being taken for lost
+data. **Use it only with data that has an independent backup**, and keep
+snapshots of the NAS dataset.
 
-- Cold files on an SFTP NAS are read about six times as fast: the read
-  stream sends many requests at once, as OpenSSH's `sftp` does, instead of
-  one per round trip. Measured on the test setup: 3.2 → 19.5 MiB/s with a
-  round trip of 40 ms, as behind a VPN, and 6.7 → 44 MiB/s without delay.
-  The first bytes after opening or a jump come as quickly as before.
+**Updating from an earlier beta:** replace the `nctier` folder with the new
+one and run `occ upgrade`. Settings, cold files and the store on the NAS are
+kept; the update from 0.1.0-beta.4 is tested. Directories on an SFTP NAS that
+were created before keep their mode: `chmod -R go= <dataset>` makes them the
+NAS user's only (see the admin guide).
 
 ### Added
 
@@ -26,28 +33,13 @@ versions with a suffix such as `-beta.1` are pre-releases.
   audit, those checked longest ago first. An object with other content
   counts as missing, as one that is gone.
 
-### Security
+### Changed
 
-- Directories nctier creates on an SFTP NAS are now for the NAS user only
-  (mode 700). Before, every user of the NAS could read the cold files, and
-  their names in the manifest and the metadata. Directories that exist keep
-  their mode: `chmod -R go= <dataset>` (see the admin guide).
-- `occ nctier:store:configure` reads the NAS password and the S3 secret key
-  from a file or standard input (`--password-file`, `--secret-key-file`;
-  `--private-key-file` takes `-` too). Given as options, they end up in the
-  process list, the shell history and Nextcloud's audit log, which the
-  command now points out.
-- What an administrator changes on the admin page (the connection, the
-  settings, a new key pair, the initialisation of a store) goes to
-  Nextcloud's audit log (app admin_audit), secrets only by name.
-- The restore tool takes only object keys as nctier makes them: with a
-  manipulated manifest, it could copy files from outside the store into its
-  output.
-- The browser tests use Playwright 1.65.1; before 1.55.1, Playwright
-  downloaded browsers without checking certificates (the tests use the
-  browsers of the Playwright image). The Files app script is built with
-  esbuild 0.28; the development server of 0.24 answered any website, though
-  nctier only bundles with it.
+- Cold files on an SFTP NAS are read about six times as fast: the read
+  stream sends many requests at once, as OpenSSH's `sftp` does, instead of
+  one per round trip. Measured on the test setup: 3.2 → 19.5 MiB/s with a
+  round trip of 40 ms, as behind a VPN, and 6.7 → 44 MiB/s without delay.
+  The first bytes after opening or a jump come as quickly as before.
 
 ### Fixed
 
@@ -88,6 +80,37 @@ versions with a suffix such as `-beta.1` are pre-releases.
   connection dropped was logged as a critical failure to verify the remote
   copy. It is now logged as the failure it is, and tried again later; only
   content that differs counts as damage.
+
+### Security
+
+- Directories nctier creates on an SFTP NAS are now for the NAS user only
+  (mode 700). Before, every user of the NAS could read the cold files, and
+  their names in the manifest and the metadata. Directories that exist keep
+  their mode: `chmod -R go= <dataset>` (see the admin guide).
+- `occ nctier:store:configure` reads the NAS password and the S3 secret key
+  from a file or standard input (`--password-file`, `--secret-key-file`;
+  `--private-key-file` takes `-` too). Given as options, they end up in the
+  process list, the shell history and Nextcloud's audit log, which the
+  command now points out.
+- What an administrator changes on the admin page (the connection, the
+  settings, a new key pair, the initialisation of a store) goes to
+  Nextcloud's audit log (app admin_audit), secrets only by name.
+- The restore tool takes only object keys as nctier makes them: with a
+  manipulated manifest, it could copy files from outside the store into its
+  output.
+- The browser tests use Playwright 1.65.1; before 1.55.1, Playwright
+  downloaded browsers without checking certificates (the tests use the
+  browsers of the Playwright image). The Files app script is built with
+  esbuild 0.28; the development server of 0.24 answered any website, though
+  nctier only bundles with it.
+
+### Testing
+
+- Every scenario the design promises has a test: 256 of 256 (see
+  `docs/test-coverage.md`), each change above among them. Each new test
+  was also run against the code without its change, and failed there.
+- The test proxy can also hold back the requests of a client for a while,
+  as a NAS that hangs does.
 
 ## 0.1.0-beta.4 — 2026-11-30
 
