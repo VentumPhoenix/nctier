@@ -18,6 +18,7 @@ use OCP\AppFramework\Http\JSONResponse;
 use OCP\Files\File;
 use OCP\Files\IRootFolder;
 use OCP\Files\Node;
+use OCP\IL10N;
 use OCP\IRequest;
 use OCP\IUserSession;
 
@@ -32,6 +33,7 @@ class FilesController extends Controller {
 		private readonly IRootFolder $rootFolder,
 		private readonly IUserSession $userSession,
 		private readonly FileStateService $states,
+		private readonly IL10N $l,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -40,7 +42,7 @@ class FilesController extends Controller {
 	public function state(int $fileId): JSONResponse {
 		$node = $this->node($fileId);
 		if ($node === null) {
-			return new JSONResponse(['errors' => ['File not found']], Http::STATUS_NOT_FOUND);
+			return $this->notFound();
 		}
 		return new JSONResponse($this->states->describe($node));
 	}
@@ -49,10 +51,10 @@ class FilesController extends Controller {
 	public function setPinned(int $fileId, bool $pinned): JSONResponse {
 		$node = $this->node($fileId);
 		if ($node === null) {
-			return new JSONResponse(['errors' => ['File not found']], Http::STATUS_NOT_FOUND);
+			return $this->notFound();
 		}
 		if (!$this->states->canPin($node)) {
-			return new JSONResponse(['errors' => ['You cannot change this file, or keeping files local is switched off']], Http::STATUS_FORBIDDEN);
+			return new JSONResponse(['errors' => [$this->l->t('You cannot change this for this file.')]], Http::STATUS_FORBIDDEN);
 		}
 		$this->states->setPinned($node, (string)$this->userSession->getUser()?->getUID(), $pinned);
 		return new JSONResponse($this->states->describe($node));
@@ -62,10 +64,14 @@ class FilesController extends Controller {
 	public function recall(int $fileId): JSONResponse {
 		$node = $this->node($fileId);
 		if (!$node instanceof File) {
-			return new JSONResponse(['errors' => ['File not found']], Http::STATUS_NOT_FOUND);
+			return $this->notFound();
 		}
 		$this->states->requestRecall($node);
 		return new JSONResponse($this->states->describe($node));
+	}
+
+	private function notFound(): JSONResponse {
+		return new JSONResponse(['errors' => [$this->l->t('This file no longer exists, or you cannot see it any more.')]], Http::STATUS_NOT_FOUND);
 	}
 
 	private function node(int $fileId): ?Node {

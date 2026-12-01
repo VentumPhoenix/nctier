@@ -104,20 +104,36 @@ for (const mark of MARKS) {
 	})
 }
 
+/**
+ * For a failure the server does not explain: no connection, or an error of
+ * the server itself.
+ */
+const failedMessage = () => [
+	t('nctier', 'That did not work.'),
+	t('nctier', 'Try again later.'),
+	t('nctier', 'If this lasts, contact your administrator.'),
+].join(' ')
+
 async function api(method, path, body) {
-	const response = await fetch(generateUrl('/apps/nctier/api' + path), {
-		method,
-		credentials: 'same-origin',
-		headers: {
-			Accept: 'application/json',
-			'Content-Type': 'application/json',
-			requesttoken: getRequestToken() ?? '',
-		},
-		body: body === undefined ? undefined : JSON.stringify(body),
-	})
+	let response
+	try {
+		response = await fetch(generateUrl('/apps/nctier/api' + path), {
+			method,
+			credentials: 'same-origin',
+			headers: {
+				Accept: 'application/json',
+				'Content-Type': 'application/json',
+				requesttoken: getRequestToken() ?? '',
+			},
+			body: body === undefined ? undefined : JSON.stringify(body),
+		})
+	} catch {
+		throw new Error(failedMessage())
+	}
 	const data = await response.json().catch(() => ({}))
 	if (!response.ok) {
-		throw new Error((data.errors || [response.statusText]).join('\n'))
+		const errors = Array.isArray(data.errors) ? data.errors.filter((error) => typeof error === 'string' && error !== '') : []
+		throw new Error(errors.length > 0 ? errors.join('\n') : failedMessage())
 	}
 	return data
 }

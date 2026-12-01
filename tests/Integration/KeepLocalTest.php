@@ -160,8 +160,12 @@ final class KeepLocalTest extends IntegrationTestCase {
 		$asReader = $this->appApi('GET', $path, $reader);
 		self::assertSame(200, $asReader['status'], 'A share recipient sees the state');
 		self::assertFalse($asReader['json']['canPin']);
-		self::assertSame(403, $this->appApi('PUT', $path . '/pin', $reader, ['pinned' => true])['status'], 'Read-only: may not keep it local');
-		self::assertSame(404, $this->appApi('GET', $path, $stranger)['status'], 'Somebody else\'s file is not even visible');
+		$refused = $this->appApi('PUT', $path . '/pin', $reader, ['pinned' => true]);
+		self::assertSame(403, $refused['status'], 'Read-only: may not keep it local');
+		self::assertSame(['You cannot change this for this file.'], $refused['json']['errors'] ?? null, 'The sidebar shows why');
+		$hidden = $this->appApi('GET', $path, $stranger);
+		self::assertSame(404, $hidden['status'], 'Somebody else\'s file is not even visible');
+		self::assertSame(['This file no longer exists, or you cannot see it any more.'], $hidden['json']['errors'] ?? null);
 		self::assertSame(404, $this->appApi('PUT', $path . '/pin', $stranger, ['pinned' => true])['status']);
 		self::assertFalse(Server::get(PinRepository::class)->isPinned($file->getId()));
 

@@ -7,6 +7,13 @@
 All notable changes to nctier. Versions follow [Semantic Versioning](https://semver.org/);
 versions with a suffix such as `-beta.1` are pre-releases.
 
+## Unreleased
+
+### Added
+
+- The Cold storage tab says in the user's language why something did not
+  work, and what to do, instead of an English error of the server.
+
 ## 0.1.0-beta.5 — 2026-12-01
 
 Fifth beta: cold files on an SFTP NAS are read about six times as fast,

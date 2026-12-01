@@ -1,6 +1,8 @@
 { "translations": {
     "Cold storage tiering" : "Kaltspeicher-Auslagerung",
     "Cold storage needs attention" : "Der Kaltspeicher braucht Aufmerksamkeit",
+    "Try again later." : "Versuchen Sie es später noch einmal.",
+    "If this lasts, contact your administrator." : "Wenn das länger so bleibt, wenden Sie sich an Ihre Administration.",
     "Cold storage (Beta)" : "Kaltspeicher (Beta)",
     "Beta" : "Beta",
     "Keeps recently used files on this server and moves files that have not been opened for a long time to a NAS. Nextcloud and all clients keep seeing every file unchanged; folders and previews always stay on this server." : "Behält kürzlich genutzte Dateien auf diesem Server und verschiebt Dateien, die lange nicht geöffnet wurden, auf ein NAS. Nextcloud und alle Clients sehen jede Datei weiterhin unverändert; Ordner und Vorschaubilder bleiben immer auf diesem Server.",
@@ -98,6 +100,8 @@
     "Never move this file to cold storage" : "Diese Datei nie in den Kaltspeicher verschieben",
     "Kept local because the folder “{folder}” is kept local." : "Bleibt lokal, weil der Ordner „{folder}“ lokal bleibt.",
     "You cannot change this for this file." : "Sie können das für diese Datei nicht ändern.",
+    "This file no longer exists, or you cannot see it any more." : "Diese Datei gibt es nicht mehr, oder Sie können sie nicht mehr sehen.",
+    "That did not work." : "Das hat nicht geklappt.",
     "Bring it back now" : "Jetzt zurückholen",
     "Cold storage" : "Kaltspeicher",
     "nctier" : "nctier",

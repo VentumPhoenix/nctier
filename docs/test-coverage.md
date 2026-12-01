@@ -282,7 +282,7 @@ Fix them along with the tests.
 | A cold version restored in a folder kept local comes back | covered | `KeepLocalTest::testARestoredColdVersionInAFolderKeptLocalComesBack` | |
 | Files kept local but cold all the same come back with the daily housekeeping | covered | `KeepLocalTest::testKeptLocalFilesThatAreStillColdComeBackDaily` | |
 | Sidebar API: state, why a file is not moved, keep local, bring back | covered | `KeepLocalTest::testTheSidebarApiShowsTheStateAndKeepsFilesLocal` | |
-| Only users who may change a file keep it local; other users' files are not even visible; administrators can switch it off | covered | `KeepLocalTest::testOnlyUsersWhoMayChangeAFileKeepItLocal` | |
+| Only users who may change a file keep it local; other users' files are not even visible; administrators can switch it off; the sidebar says why, in the user's language | covered | `KeepLocalTest::testOnlyUsersWhoMayChangeAFileKeepItLocal` | |
 | Pins of deleted files are removed | covered | `KeepLocalTest::testPinsOfDeletedFilesAreForgotten` | |
 | The Files app loads the script | covered | `KeepLocalTest::testTheFilesAppLoadsTheColdStorageScript` | |
 | In a browser: the file list marks cold files and files kept local; the sidebar tab shows the state, keeps a cold file local, and says why a file is not moved | covered | `tests/e2e/ui.spec.mjs` (`dev/test-e2e.sh`), on Nextcloud 31 and 35 | |
