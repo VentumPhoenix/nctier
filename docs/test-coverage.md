@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-All 268 scenarios below are covered. The §14 table only refers back to
+All 269 scenarios below are covered. The §14 table only refers back to
 rows elsewhere and is not counted.
 
 ## Read this first
@@ -263,6 +263,7 @@ Fix them along with the tests.
 | Self-test refuses object storage as primary storage | covered | `EnvironmentChecksTest::testObjectStorageAsPrimaryStorageIsRefused` (mocked configuration) | |
 | Self-test refuses an unwritable data directory | covered | `EnvironmentChecksTest::testUnwritableDataDirectoryIsRefused` | |
 | Self-test warnings: no system cron, file locking off, no distributed cache | covered | `EnvironmentChecksTest::testWeakerSetupsOnlyWarn` | |
+| The admin page refuses to switch to Active while the environment check reports an error, and accepts the same switch once the error is gone | covered | `EnvironmentChecksTest::testTheAdminPageRefusesToActivateWhileTheEnvironmentCheckReportsErrors` | |
 | `--force` skips mode and time window but never the safety checks | covered | `GarbageCollectionTest::testTieringPausesWhileObjectsAreMissing` | |
 
 ## §8.5 What users see, and keeping files local

@@ -532,6 +532,8 @@ is offline.
 - `off` → `dry-run` → `active`. A dry run reports what would move: the
   number of files and bytes, and the largest files. New installations start
   `off`.
+- While the environment check reports an error, the admin page does not
+  switch to `active`; tiering would not run then anyway (§14).
 - Time window (default 01:00–07:00), upload and download bandwidth limits,
   maximum bytes per run. A file larger than that goes on its own at the
   start of a run, so it never blocks the files after it.

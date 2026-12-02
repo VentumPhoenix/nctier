@@ -7,6 +7,13 @@
 All notable changes to nctier. Versions follow [Semantic Versioning](https://semver.org/);
 versions with a suffix such as `-beta.1` are pre-releases.
 
+## Unreleased
+
+### Testing
+
+- A new test checks that the admin page does not switch to *Active* while
+  the environment check reports an error, and does once the error is gone.
+
 ## 0.1.0-beta.7 — 2026-12-02
 
 Seventh beta: the admin page shows where the data is, how the files in

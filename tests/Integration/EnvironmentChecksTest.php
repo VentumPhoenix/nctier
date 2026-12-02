@@ -9,9 +9,11 @@ declare(strict_types=1);
 
 namespace OCA\NcTier\Tests\Integration;
 
+use OCA\NcTier\Controller\AdminController;
 use OCA\NcTier\Service\HealthService;
 use OCA\NcTier\Service\RunOptions;
 use OCA\NcTier\Service\SelfTest;
+use OCA\NcTier\Service\Settings;
 use OCA\NcTier\Service\TieringRunner;
 use OC\Core\Command\Encryption\Disable as DisableEncryption;
 use OC\Core\Command\Encryption\Enable as EnableEncryption;
@@ -89,6 +91,41 @@ final class EnvironmentChecksTest extends IntegrationTestCase {
 		$uid = $this->createUser();
 		$file = $this->writeFile($uid, 'a.jpg', self::randomContent(200_000));
 		$this->age($file);
+		$this->withServerSideEncryption(function (): void {
+			$runner = Server::get(TieringRunner::class);
+			self::assertStringContainsString('encryption', (string)$runner->runUploads(new RunOptions(false, true))->notRun);
+			self::assertStringContainsString('encryption', (string)$runner->runEvictions(new RunOptions(false, true))->notRun);
+			self::assertArrayHasKey('selftest-encryption', Server::get(HealthService::class)->problems(false));
+		});
+		$this->assertNotPlaceholder($this->file($uid, 'a.jpg'));
+
+		$this->tier();
+		$this->assertPlaceholder($this->file($uid, 'a.jpg'));
+	}
+
+	/**
+	 * The admin page refuses to switch to Active while the environment check
+	 * reports an error, and accepts the same switch once the error is gone.
+	 */
+	public function testTheAdminPageRefusesToActivateWhileTheEnvironmentCheckReportsErrors(): void {
+		$controller = Server::get(AdminController::class);
+		$this->settings->set('mode', Settings::MODE_DRY_RUN);
+		$this->withServerSideEncryption(function () use ($controller): void {
+			$response = $controller->saveSettings(['mode' => Settings::MODE_ACTIVE]);
+			self::assertSame(400, $response->getStatus());
+			self::assertSame(['Tiering cannot be activated while the environment check reports errors'], $response->getData()['errors']);
+			self::assertSame(Settings::MODE_DRY_RUN, $this->settings->mode(), 'A refused activation changes nothing');
+		});
+
+		self::assertSame(200, $controller->saveSettings(['mode' => Settings::MODE_ACTIVE])->getStatus());
+		self::assertSame(Settings::MODE_ACTIVE, $this->settings->mode());
+	}
+
+	/**
+	 * Runs $check with Nextcloud's real server-side encryption switched on,
+	 * and switches it off again afterwards, also when $check fails.
+	 */
+	private function withServerSideEncryption(\Closure $check): void {
 		// Nextcloud's own commands store the setting with the type the release
 		// reads it with (a string up to Nextcloud 31, a boolean later). The
 		// enable command fails without an encryption module, after setting it.
@@ -97,18 +134,11 @@ final class EnvironmentChecksTest extends IntegrationTestCase {
 		(new CommandTester(Server::get(EnableEncryption::class)))->execute([]);
 		self::assertTrue(Server::get(IEncryptionManager::class)->isEnabled());
 		try {
-			$runner = Server::get(TieringRunner::class);
-			self::assertStringContainsString('encryption', (string)$runner->runUploads(new RunOptions(false, true))->notRun);
-			self::assertStringContainsString('encryption', (string)$runner->runEvictions(new RunOptions(false, true))->notRun);
-			self::assertArrayHasKey('selftest-encryption', Server::get(HealthService::class)->problems(false));
+			$check();
 		} finally {
 			(new CommandTester(Server::get(DisableEncryption::class)))->execute([]);
 		}
 		self::assertFalse(Server::get(IEncryptionManager::class)->isEnabled());
-		$this->assertNotPlaceholder($this->file($uid, 'a.jpg'));
-
-		$this->tier();
-		$this->assertPlaceholder($this->file($uid, 'a.jpg'));
 	}
 
 	/**
