@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\NcTier\Tests\Integration;
 
+use Aws\CommandPool;
 use Aws\S3\S3Client;
 use OCA\NcTier\Store\Local\LocalDirStore;
 use OCA\NcTier\Store\ObjectPaths;
@@ -547,6 +548,85 @@ final class StoreContractTest extends TestCase {
 		}
 	}
 
+	/**
+	 * @return array<string, array{string}>
+	 */
+	public static function listedStores(): array {
+		return [
+			'local directory' => ['local'],
+			// The same code lists the store without a shell.
+			'sftp' => ['sftp-shell'],
+			's3' => ['s3'],
+		];
+	}
+
+	/**
+	 * S3 lists at most 1000 keys at a time, and an SFTP server sends a large
+	 * directory in parts: the audit and the check for an empty store must
+	 * see every object, also beyond the first page (design §5).
+	 */
+	#[DataProvider('listedStores')]
+	public function testListingSeesMoreObjectsThanFitOnOnePage(string $kind): void {
+		$store = $this->store($kind);
+		$store->initializeLayout();
+		$keys = [];
+		for ($i = 0; $i < 1005; $i++) {
+			$keys[] = bin2hex(random_bytes(16));
+		}
+		$this->putObjects($store, $keys);
+
+		$listed = [];
+		foreach ($store->iterateObjects() as $stat) {
+			$listed[] = $stat->key;
+		}
+		sort($keys);
+		sort($listed);
+		self::assertSame($keys, $listed);
+		if ($store instanceof S3Store) {
+			$page = $this->s3Client()->listObjectsV2(['Bucket' => 'nctier-test', 'Prefix' => $this->s3Prefix($store) . '/' . ObjectPaths::OBJECTS . '/', 'MaxKeys' => 1000]);
+			self::assertTrue((bool)$page['IsTruncated'], 'The server lists them in more than one page');
+		}
+	}
+
+	/**
+	 * @return array<string, array{string}>
+	 */
+	public static function filesystemStores(): array {
+		return ['local directory' => ['local'], 'sftp' => ['sftp-shell']];
+	}
+
+	/**
+	 * The NAS's clock dates only temporary uploads, which are removed once
+	 * they are a day old: a clock that is off by hours, either way, removes
+	 * none too early (design §9).
+	 */
+	#[DataProvider('filesystemStores')]
+	public function testANasClockOffByHoursRemovesNoUploadTooEarly(string $kind): void {
+		$store = $this->store($kind);
+		$store->initializeLayout();
+		$this->putTemporaryUpload($store, 'ahead.upload', time() + 6 * 3600);
+		$this->putTemporaryUpload($store, 'behind.upload', time() - 6 * 3600);
+		$this->putTemporaryUpload($store, 'stale.upload', time() - 25 * 3600);
+
+		self::assertSame(1, $store->cleanupTemporary(86400), 'Only the one a day old');
+	}
+
+	private function putTemporaryUpload(RemoteStore $store, string $name, int $mtime): void {
+		if ($store instanceof LocalDirStore) {
+			$path = $store->root() . '/' . ObjectPaths::TMP . '/' . $name;
+			file_put_contents($path, 'x');
+			self::assertTrue(touch($path, $mtime));
+			return;
+		}
+		[$host, $port, $user, $password] = self::SFTP_SHELL;
+		$sftp = SftpClient::connect($host, $port);
+		self::assertTrue($sftp->login($user, $password));
+		$describe = $store->describe();
+		$path = $sftp->pwd() . '/' . substr($describe, strpos($describe, '/', strlen('sftp://')) + 1) . '/' . ObjectPaths::TMP . '/' . $name;
+		self::assertTrue($sftp->put($path, 'x'));
+		self::assertTrue($sftp->touch($path, $mtime, $mtime));
+	}
+
 	private function store(string $kind): RemoteStore {
 		$root = 'contract-' . bin2hex(random_bytes(5));
 		return match ($kind) {
@@ -582,6 +662,45 @@ final class StoreContractTest extends TestCase {
 			'credentials' => ['key' => $key, 'secret' => $secret],
 			'request_checksum_calculation' => 'when_required', 'response_checksum_validation' => 'when_required',
 		]);
+	}
+
+	/**
+	 * Objects of one byte each, written past the store, in bulk.
+	 *
+	 * @param list<string> $keys
+	 */
+	private function putObjects(RemoteStore $store, array $keys): void {
+		if ($store instanceof LocalDirStore) {
+			foreach ($keys as $key) {
+				$path = $store->root() . '/' . ObjectPaths::object($key);
+				if (!is_dir(dirname($path))) {
+					mkdir(dirname($path), 0770, true);
+				}
+				file_put_contents($path, 'x');
+			}
+			return;
+		}
+		if ($store instanceof S3Store) {
+			$client = $this->s3Client();
+			$prefix = $this->s3Prefix($store);
+			$commands = array_map(static fn (string $key) => $client->getCommand('PutObject',
+				['Bucket' => 'nctier-test', 'Key' => $prefix . '/' . ObjectPaths::object($key), 'Body' => 'x']), $keys);
+			CommandPool::batch($client, $commands, ['concurrency' => 16]);
+			return;
+		}
+		[$host, $port, $user, $password] = self::SFTP_SHELL;
+		$sftp = SftpClient::connect($host, $port);
+		self::assertTrue($sftp->login($user, $password));
+		$describe = $store->describe();
+		$root = $sftp->pwd() . '/' . substr($describe, strpos($describe, '/', strlen('sftp://')) + 1);
+		self::assertTrue($sftp->put($root . '/objects.list', implode("\n", array_map(ObjectPaths::object(...), $keys)) . "\n"));
+		$output = (string)$sftp->exec('cd ' . escapeshellarg($root) . ' && while read -r p; do mkdir -p "${p%/*}" && printf x > "$p"; done < objects.list && rm objects.list && echo written');
+		self::assertStringContainsString('written', $output);
+	}
+
+	private function s3Prefix(S3Store $store): string {
+		$describe = $store->describe();
+		return substr($describe, strrpos($describe, '/') + 1);
 	}
 
 	/**

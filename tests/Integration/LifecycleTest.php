@@ -182,6 +182,69 @@ final class LifecycleTest extends IntegrationTestCase {
 		self::assertSame($content, file_get_contents($path));
 	}
 
+	/**
+	 * Moving a file to the NAS, reading it and bringing it back stream it in
+	 * pieces: memory does not grow with the size of the file (design §5.5).
+	 */
+	public function testTransfersDoNotHoldTheFileInMemory(): void {
+		if (!function_exists('memory_reset_peak_usage')) {
+			self::markTestSkipped('Needs PHP 8.2 to measure');
+		}
+		$uid = $this->createUser();
+		$megabytes = 96;
+		$file = $this->userFolder($uid)->newFile('big.mp4');
+		$out = $file->fopen('w');
+		$expected = hash_init('sha256');
+		for ($i = 0; $i < $megabytes; $i++) {
+			$chunk = random_bytes(1024 * 1024);
+			fwrite($out, $chunk);
+			hash_update($expected, $chunk);
+		}
+		fclose($out);
+		unset($chunk);
+		$sha256 = hash_final($expected);
+		$this->age($this->file($uid, 'big.mp4'));
+		$limit = 24 * 1024 * 1024;
+
+		$grew = $this->memoryOf(fn () => $this->tier());
+		$this->assertPlaceholder($this->file($uid, 'big.mp4'));
+		self::assertLessThan($limit, $grew, 'Moving ' . $megabytes . ' MiB to the NAS');
+
+		$read = null;
+		$grew = $this->memoryOf(function () use ($uid, &$read): void {
+			$in = $this->file($uid, 'big.mp4')->fopen('r');
+			$hash = hash_init('sha256');
+			while (!feof($in)) {
+				$data = fread($in, 1024 * 1024);
+				if ($data === false || $data === '') {
+					break;
+				}
+				hash_update($hash, $data);
+			}
+			fclose($in);
+			$read = hash_final($hash);
+		});
+		self::assertSame($sha256, $read);
+		self::assertLessThan($limit, $grew, 'Reading it from the NAS');
+
+		$fileId = $this->file($uid, 'big.mp4')->getId();
+		$grew = $this->memoryOf(fn () => self::assertTrue(Server::get(RecallService::class)->recallFile($fileId, false)->isDone()));
+		$this->assertNotPlaceholder($this->file($uid, 'big.mp4'));
+		self::assertLessThan($limit, $grew, 'Bringing it back');
+		self::assertSame($sha256, hash_file('sha256', $this->physicalPath($this->file($uid, 'big.mp4'))));
+	}
+
+	/**
+	 * How far memory rose above where it was while $work ran, in bytes.
+	 */
+	private function memoryOf(callable $work): int {
+		gc_collect_cycles();
+		memory_reset_peak_usage();
+		$before = memory_get_usage();
+		$work();
+		return memory_get_peak_usage() - $before;
+	}
+
 	public function testUnusualFileNamesGoThroughTheWholeLifecycle(): void {
 		$this->settings->set('gc_retention_days', '0');
 		$uid = $this->createUser();

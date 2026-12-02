@@ -638,7 +638,14 @@ whose object the sweep did not see, the file is checked directly:
 A sweep is **complete** only if every root was walked without errors, every
 storage location could be resolved, and no damaged placeholder was found.
 Incomplete sweeps never lead to deletions. When `localstorage.allowsymlinks`
-is enabled, the sweep follows symlinks with loop protection.
+is enabled, the sweep follows symlinks with loop protection; a link whose
+target is gone is passed by, as Nextcloud passes it.
+
+Every decision about time uses Nextcloud's clock and the times in its
+database: the settle period, the retention period, the day of the remote
+trash. The NAS's clock dates only the temporary uploads on the store, which
+housekeeping removes when they are a day old: a NAS clock that is off by
+minutes or hours changes nothing.
 
 Temporary files of nctier (`.<name>.nctier-<hex>.part`) older than a day are
 removed on the way. Files preserving a concurrent writer's content

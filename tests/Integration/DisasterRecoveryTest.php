@@ -18,6 +18,8 @@ use OCP\Server;
  * without Nextcloud.
  */
 final class DisasterRecoveryTest extends IntegrationTestCase {
+	use HttpClient;
+
 	private string $output;
 
 	protected function setUp(): void {
@@ -38,10 +40,20 @@ final class DisasterRecoveryTest extends IntegrationTestCase {
 			'video.mp4' => self::randomContent(400_000),
 			'original.jpg' => self::randomContent(250_000),
 			'v.jpg' => $oldVersion = self::randomContent(220_000),
+			'Odd/Notiz #3 – 100% fertig? 🎉 a+b=c.jpg' => self::randomContent(210_000),
 		];
 		foreach ($files as $path => $content) {
 			$this->age($this->writeFile($uid, $path, $content));
 		}
+		// A Mac sends "é" as "e" and a combining accent; whatever name
+		// Nextcloud keeps, the restore must give it back once, the same.
+		$decomposed = self::randomContent(230_000);
+		self::assertSame(201, $this->dav('PUT', $uid, "Cafe\u{0301} cre\u{0300}me.jpg", $decomposed)['status']);
+		$kept = $this->userFolder($uid)->getDirectoryListing();
+		$cafe = array_values(array_filter($kept, static fn ($node): bool => str_starts_with($node->getName(), 'Caf')));
+		self::assertCount(1, $cafe);
+		$cafeName = $cafe[0]->getName();
+		$this->age($this->file($uid, $cafeName));
 		$this->writeFile($uid, 'recent.jpg', self::randomContent(200_000));
 		$this->tier();
 		$mtime = $this->file($uid, 'video.mp4')->getMTime();
@@ -57,6 +69,10 @@ final class DisasterRecoveryTest extends IntegrationTestCase {
 
 		$restored = $this->output . '/' . $uid . '/files/';
 		self::assertTrue($files['Photos/2019/Strand am Meer – Überblick.jpg'] === @file_get_contents($restored . 'Photos/2019/Strand am Meer – Überblick.jpg'));
+		self::assertTrue($files['Odd/Notiz #3 – 100% fertig? 🎉 a+b=c.jpg'] === @file_get_contents($restored . 'Odd/Notiz #3 – 100% fertig? 🎉 a+b=c.jpg'));
+		self::assertSame([$cafeName], array_values(array_filter(scandir($restored) ?: [], static fn (string $name): bool => str_starts_with($name, 'Caf'))),
+			'Once, under the name Nextcloud keeps');
+		self::assertTrue($decomposed === @file_get_contents($restored . $cafeName));
 		self::assertTrue($files['video.mp4'] === @file_get_contents($restored . 'video.mp4'));
 		self::assertSame($mtime, filemtime($restored . 'video.mp4'));
 		self::assertTrue($files['original.jpg'] === @file_get_contents($restored . 'copy.jpg'), 'The copy comes back under its own name');

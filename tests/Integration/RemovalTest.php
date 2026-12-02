@@ -89,6 +89,8 @@ final class RemovalTest extends IntegrationTestCase {
 			$this->age($file);
 			$this->tier();
 			self::assertNotNull(Server::get(PlaceholderProvider::class)->files()->readFromPath($outside . '/a.jpg'), 'Cold behind the link');
+			// A link whose target is gone is passed by.
+			self::assertTrue(symlink($outside . '/gone.jpg', $home . '/files/Dangling.jpg'));
 
 			$tester = new CommandTester(Server::get(Recall::class));
 			self::assertSame(0, $tester->execute(['--all' => true]), $tester->getDisplay());

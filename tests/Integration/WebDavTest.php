@@ -17,13 +17,17 @@ use OCA\NcTier\Db\ObjectState;
 use OCA\NcTier\Db\RecallQueue;
 use OCA\NcTier\Service\FaultInjector;
 use OCA\NcTier\Service\HealthService;
+use OCA\NcTier\Service\RecallService;
 use OCA\NcTier\Store\StoreConfig;
+use OCP\App\IAppManager;
 use OCP\Constants;
 use OCP\IConfig;
 use OCP\IUserManager;
 use OCP\Server;
 use OCP\Share\IManager as IShareManager;
 use OCP\Share\IShare;
+use OCP\SystemTag\ISystemTagManager;
+use OCP\SystemTag\ISystemTagObjectMapper;
 
 /**
  * What sync clients, browsers and share recipients see over HTTP, through
@@ -89,6 +93,18 @@ final class WebDavTest extends IntegrationTestCase {
 		$this->age($file);
 		$this->tier();
 		$this->assertPlaceholder($this->file($uid, 'Archive/a.jpg'));
+		// A share and a tag, which hang on the file id.
+		$recipient = $this->createUser();
+		$this->loginAsUser($uid);
+		$shares = Server::get(IShareManager::class);
+		$share = $shares->newShare();
+		$share->setNode($this->file($uid, 'Archive/a.jpg'))->setShareType(IShare::TYPE_USER)->setSharedWith($recipient)
+			->setSharedBy($uid)->setPermissions(Constants::PERMISSION_READ);
+		$shares->createShare($share);
+		$this->logout();
+		$tag = Server::get(ISystemTagManager::class)->createTag('nctier-' . bin2hex(random_bytes(4)), true, true);
+		$tags = Server::get(ISystemTagObjectMapper::class);
+		$tags->assignTags((string)$file->getId(), 'files', [$tag->getId()]);
 		// Swapping in the placeholder changed the directory's mtime on disk
 		// (documented in design §13); a scan picks that up for the folders.
 		$this->occ('files:scan', $uid);
@@ -110,6 +126,9 @@ final class WebDavTest extends IntegrationTestCase {
 
 		self::assertTrue($content === $this->dav('GET', $uid, 'Archive/a.jpg')['body'], 'With the app enabled again, the file opens normally');
 		self::assertSame($before, $this->snapshot($uid, $paths));
+		self::assertTrue($content === $this->dav('GET', $recipient, 'a.jpg')['body'], 'The share is kept');
+		self::assertSame([(string)$tag->getId()], array_map('strval', $tags->getTagIdsForObjects([(string)$file->getId()], 'files')[(string)$file->getId()] ?? []), 'and the tag');
+		Server::get(ISystemTagManager::class)->deleteTags($tag->getId());
 	}
 
 	/**
@@ -230,6 +249,7 @@ final class WebDavTest extends IntegrationTestCase {
 		self::assertTrue($new === $this->dav('GET', $uid, 'big.jpg')['body']);
 		$this->assertNotPlaceholder($this->file($uid, 'big.jpg'));
 		self::assertSame('hot', $this->listedStates($uid, '')['big.jpg'][0], 'The file list shows it hot at once');
+		$this->assertNoTempFiles(dirname($this->physicalPath($this->file($uid, 'big.jpg'))));
 		$this->loginAsUser($uid);
 		self::assertTrue($this->hasVersionWith($uid, 'big.jpg', $old), 'The old content must stay as a version');
 	}
@@ -261,7 +281,8 @@ final class WebDavTest extends IntegrationTestCase {
 
 	/**
 	 * Tiering does not change how much of their quota a user uses, and a user
-	 * at their quota can still read cold files.
+	 * at their quota can still read cold files and get them back: the size of
+	 * a file stays the same.
 	 */
 	public function testQuotaIsUnchangedByTiering(): void {
 		$uid = $this->createUser();
@@ -279,6 +300,12 @@ final class WebDavTest extends IntegrationTestCase {
 		self::assertSame($before, $this->quota($uid));
 		self::assertTrue($content === $this->dav('GET', $uid, 'a.jpg')['body']);
 		self::assertSame(507, $this->dav('PUT', $uid, 'too-much.jpg', self::randomContent(4_000_000))['status'], 'The quota still counts the cold file');
+
+		$user->setQuota($before['used']);
+		self::assertTrue(Server::get(RecallService::class)->recallFile($this->file($uid, 'a.jpg')->getId(), false)->isDone(), 'Brought back with no quota left');
+		$this->assertNotPlaceholder($this->file($uid, 'a.jpg'));
+		self::assertSame($before['used'], $this->quota($uid)['used']);
+		self::assertTrue($content === $this->dav('GET', $uid, 'a.jpg')['body']);
 	}
 
 	/**
@@ -667,6 +694,47 @@ final class WebDavTest extends IntegrationTestCase {
 		self::assertSame(200, $response['status']);
 		self::assertTrue($content === $response['body'], 'A public link must deliver the exact content');
 		$this->assertPlaceholder($this->file($owner, 'shared.jpg'));
+	}
+
+	/**
+	 * A visitor of a public link learns why a cold file does not download,
+	 * without the administrator, who is not theirs (design §10.1). The
+	 * attempt uses up none of the link's downloads: files_downloadlimit
+	 * counts a file when it is read, and the NAS is asked before.
+	 */
+	public function testAPublicLinkToAColdFileSaysWhyWhileTheNasIsOffline(): void {
+		$owner = $this->createUser();
+		$this->coldFile($owner, 'shared.jpg', $content = self::randomContent(300_000));
+		$this->loginAsUser($owner);
+		$shares = Server::get(IShareManager::class);
+		$link = $shares->newShare();
+		$link->setNode($this->file($owner, 'shared.jpg'))->setShareType(IShare::TYPE_LINK)->setSharedBy($owner)->setPermissions(Constants::PERMISSION_READ);
+		$token = $shares->createShare($link)->getToken();
+		$this->logout();
+		$limited = Server::get(IAppManager::class)->isEnabledForUser('files_downloadlimit');
+		if ($limited) {
+			$set = $this->request('PUT', self::BASE . '/ocs/v2.php/apps/files_downloadlimit/api/v1/' . rawurlencode($token) . '/limit', $owner,
+				(string)json_encode(['limit' => 1]), ['OCS-APIREQUEST' => 'true', 'Accept' => 'application/json', 'Content-Type' => 'application/json']);
+			self::assertSame(200, $set['status'], $set['body']);
+		}
+		// Where the Files app of a public link downloads from.
+		$url = self::BASE . '/public.php/dav/files/' . rawurlencode($token) . '/';
+		$config = $this->stores->config();
+
+		$this->stores->saveConfig(new StoreConfig('local', ['path' => '/srv/nas/not-mounted-' . bin2hex(random_bytes(3))]));
+		try {
+			$refused = $this->request('GET', $url, null);
+		} finally {
+			$this->stores->saveConfig($config);
+			$this->nasIsBack();
+		}
+
+		self::assertSame(503, $refused['status']);
+		self::assertStringContainsString('<s:message>This file is stored on the NAS, which cannot be reached at the moment. Try again later.</s:message>',
+			$refused['body'], 'Without the administrator, who is not theirs');
+		$response = $this->request('GET', $url, null);
+		self::assertSame(200, $response['status'], $limited ? 'The failed attempt used up none of the downloads' : $response['body']);
+		self::assertTrue($content === $response['body']);
 	}
 
 	/**

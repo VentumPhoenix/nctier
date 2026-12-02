@@ -38,6 +38,15 @@ versions with a suffix such as `-beta.1` are pre-releases.
   Nextcloud as a critical error with a stack trace, "Could not open file …
   file does seem to exist". Such a file is now logged at the level info.
 
+### Testing
+
+- New tests for a public link to a cold file while the NAS is offline (the
+  attempt uses up none of the link's downloads), listings of more objects
+  than fit on one page (S3, SFTP), a NAS clock that is off by hours, memory
+  while a large file moves, links that lead nowhere, a recall with no quota
+  left, the app disabled with shares and tags, and unusual names through a
+  restore.
+
 ## 0.1.0-beta.5 — 2026-12-01
 
 Fifth beta: cold files on an SFTP NAS are read about six times as fast,

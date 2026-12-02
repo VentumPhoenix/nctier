@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-All 263 scenarios below are covered. The §14 table only refers back to
+All 267 scenarios below are covered. The §14 table only refers back to
 rows elsewhere and is not counted.
 
 ## Read this first
@@ -151,6 +151,8 @@ Fix them along with the tests.
 | Marker removed or changed on the NAS while in use: tiering and GC stop, `store-identity` problem, everything resumes once it matches again | covered | `StoreOwnershipTest::testChangedMarkerStopsTieringAndDeletion` | |
 | Path traversal in object keys rejected | covered | `LocalDirStoreTest::testPathTraversalIsRejected` | |
 | Directories nctier creates on an SFTP NAS are for the NAS user only (mode 700) | covered | `StoreContractTest::testSftpDirectoriesAreOnlyForTheNasUser` | |
+| Listing more objects than fit on one page (1005): S3 lists in pages of 1000, an SFTP server sends a large directory in parts; every object is seen | covered | `StoreContractTest::testListingSeesMoreObjectsThanFitOnOnePage` (local, SFTP, S3) | |
+| A NAS clock that is off by hours, either way, removes no temporary upload too early; every other time is Nextcloud's | covered | `StoreContractTest::testANasClockOffByHoursRemovesNoUploadTooEarly` (local, SFTP); the times of the settle period, the retention and the remote trash come from Nextcloud's clock and database (design §9.2) | |
 
 ## §6 Storage wrapper
 
@@ -229,6 +231,7 @@ Fix them along with the tests.
 | Crash at `recall.downloaded`, `recall.after_rename` | covered | `FailureModesTest::testCrashDuringRecallLeavesPlaceholder`, `ModelBasedTest` | |
 | Recall queue: retries with growing delays, entries survive an offline NAS | covered | `RecallTest::testQueuedRecallsWaitWhileTheNasIsOffline` | |
 | `recall_on_access = no`: reading does not queue a recall | covered | `WebDavTest::testReadingQueuesNoRecallWhenRecallOnAccessIsOff` | |
+| Moving a file to the NAS, reading it and bringing it back stream it: memory does not grow with its size (96 MiB, less than 24 MiB more memory) | covered | `LifecycleTest::testTransfersDoNotHoldTheFileInMemory` | |
 
 ## §8 Policy
 
@@ -308,7 +311,7 @@ Fix them along with the tests.
 | COLD row of a file in another storage of type Local: checked, and removed when the file is no placeholder for the object | covered | `SweepCompletenessTest::testIndexRowOfAFileInAnotherLocalStorageIsChecked`, `GroupFolderTest::testAColdCopyInAGroupFolderOverwrittenOutsideNextcloudIsHotAfterTheSweep` | |
 | Sweep covers custom home paths outside the data directory | covered | `SweepCompletenessTest::testHomeOutsideTheDataDirectoryIsSwept` (mocked user backend) | |
 | Sweep covers Local external storage roots | covered | `ExternalStorageTest` | |
-| Sweep follows symlinks with `localstorage.allowsymlinks`, with loop protection | covered | `SweepCompletenessTest::testSweepFollowsSymlinksWhenNextcloudDoesAndSurvivesLoops` | |
+| Sweep follows symlinks with `localstorage.allowsymlinks`, with loop protection; a link that leads nowhere is passed by | covered | `SweepCompletenessTest::testSweepFollowsSymlinksWhenNextcloudDoesAndSurvivesLoops` | |
 | Sweep skips Nextcloud's own `appdata_<instanceid>` only; a user called `appdata_*` is swept | covered | `SweepCompletenessTest::testHomeOfAUserNamedLikeAppDataIsSwept` | |
 | Sweep never opens files at the top of the data directory (the SQLite database) | covered | `SweepCompletenessTest::testFilesAtTheTopOfTheDataDirectoryAreNeverOpened`, and the whole suite on SQLite | |
 | Lost database rows rebuilt by the sweep, nothing deleted afterwards | covered | `GarbageCollectionTest::testLostDatabaseRowsAreRebuiltBySweep` | |
@@ -354,6 +357,7 @@ Fix them along with the tests.
 | A user whose cold files did not open is notified once, however many fail, with a link to the first; withdrawn once the NAS is back | covered | `NotificationsTest::testAUserWhoseColdFileDidNotOpenIsToldOnceUntilTheNasIsBack` | |
 | The notification says what happened and what to do, in the user's language, also for a ZIP download and a missing object | covered | `NotificationsTest::testTheUserIsToldWhatHappenedAndWhatToDo` | |
 | While the NAS is known to be offline, the Files app marks cold files as not available and the sidebar says why; back to normal once it is | covered | `WebDavTest::testTheFilesAppShowsWhileTheNasCannotBeReached`, `tests/e2e/ui.spec.mjs` ("cold files are marked as not available …") | |
+| A public link to a cold file while the NAS is offline: 503 with the message, without the administrator; the attempt uses up none of the link's downloads (`files_downloadlimit`) | covered | `WebDavTest::testAPublicLinkToAColdFileSaysWhyWhileTheNasIsOffline` | |
 | The outage is recorded until a health check, or a cold file that opens, finds the NAS again | covered | `FailureModesTest::testCircuitBreakerOpensOnFailureAndClosesWhenTheNasAnswers`, `testAColdFileThatOpensEndsTheOutage` | |
 
 ### Background jobs and notifications
@@ -394,12 +398,12 @@ Fix them along with the tests.
 | ... and copies of cold files under their own names: their index row has the time on disk, as Nextcloud records it, also for copies made byte for byte into a group folder | covered | `AdministrationTest::testManifestListsCopiesOfColdFiles`, `GroupFolderTest::testColdFileCopiedIntoAGroupFolderStaysAPlaceholder` | |
 | Restore tool: verified restore, trash lookup, corrupt and missing objects, path escapes, foreign directory; objects the manifest does not name restored under `_unlisted/`, verified and kept inside the output | covered | `tools/test_nctier_restore.py` | |
 | Restore tool: an object key that is not nctier's (a manipulated manifest) is refused, so no file outside the store is copied | covered | `tools/test_nctier_restore.py` (`test_keys_cannot_name_files_outside_the_store`) | |
-| Restore tool run on the app's own store and manifest, end to end: cold files at their paths with mtime, a copy whose original is gone under its own name, changed files left out, old versions under `_unlisted/` | covered | `DisasterRecoveryTest::testRestoreToolRebuildsColdFilesFromWhatTheAppWroteToTheNas` | |
+| Restore tool run on the app's own store and manifest, end to end: cold files at their paths with mtime, a copy whose original is gone under its own name, changed files left out, old versions under `_unlisted/`; names with emoji and URL characters, and one a Mac sends decomposed, come back once, under the name Nextcloud keeps | covered | `DisasterRecoveryTest::testRestoreToolRebuildsColdFilesFromWhatTheAppWroteToTheNas` | |
 | Manifest on S3 and SFTP stores | covered | `RemoteStorePipelineTest::testPipeline` | |
 | `recall --all` brings every file back, including copies, trash bin and versions, switches tiering off, confirms with a sweep | covered | `RemovalTest::testRecallAllBringsBackEveryFileIncludingTrashBinAndVersions` | |
 | `recall --all` brings back placeholders in external storages of type Local too | covered | `ExternalStorageTest::testRecallAllBringsBackColdFilesInExternalStorages` | |
-| `recall --all` follows symbolic links where Nextcloud and the sweep do (`localstorage.allowsymlinks`), also out of every home folder, and brings back each file once | covered | `RemovalTest::testRecallAllFollowsSymbolicLinksWhereNextcloudDoes` | |
-| App disabled with cold files: notice instead of content, listing unchanged, `files:scan` keeps everything | covered | `WebDavTest::testDisablingTheAppWithColdFilesLosesNothing` | |
+| `recall --all` follows symbolic links where Nextcloud and the sweep do (`localstorage.allowsymlinks`), also out of every home folder, and brings back each file once; a link that leads nowhere is passed by | covered | `RemovalTest::testRecallAllFollowsSymbolicLinksWhereNextcloudDoes` | |
+| App disabled with cold files: notice instead of content, listing unchanged, `files:scan` keeps everything, shares and tags too | covered | `WebDavTest::testDisablingTheAppWithColdFilesLosesNothing` | |
 | App enabled again: cold files open again | covered | `WebDavTest::testDisablingTheAppWithColdFilesLosesNothing` | |
 
 ## Admin page and API
@@ -426,8 +430,8 @@ Fix them along with the tests.
 | WebDAV COPY and MOVE of cold files and folders over HTTP: copies are placeholders and read back right, moves keep the file id | covered | `KeepLocalTest::testCopiesOfColdFilesAreColdInTheFileListAtOnce`, `testColdFilesThatArriveInAFolderKeptLocalComeBack`, `testKeptLocalFollowsRenamesAndMoves` | |
 | Shares and public links | covered | `WebDavTest::testSharesAndPublicLinksServeColdFiles` | |
 | `occ files:scan` leaves cold files untouched | covered | `NextcloudFeaturesTest::testFilesScanLeavesColdFilesUntouched` | |
-| Quota unchanged by tiering, and still enforced | covered | `WebDavTest::testQuotaIsUnchangedByTiering` | |
-| Chunked upload (WebDAV chunking v2) over a cold file; the old content stays a version | covered | `WebDavTest::testChunkedUploadOverAColdFile` | |
+| Quota unchanged by tiering, and still enforced; a cold file comes back also with no quota left | covered | `WebDavTest::testQuotaIsUnchangedByTiering` | |
+| Chunked upload (WebDAV chunking v2) over a cold file; the old content stays a version, no temporary file is left | covered | `WebDavTest::testChunkedUploadOverAColdFile` | |
 | A share recipient writes to a shared cold file; the owner keeps the old content as a version | covered | `WebDavTest::testShareRecipientSavesASharedColdFile` | |
 | Group folders serve placeholders that were moved there; the sweep keeps their objects; `recall --all` brings them back | covered | `GroupFolderTest::testColdFileMovedIntoAGroupFolderIsServedAndKeepsItsObject` | |
 | A cold file in a group folder comes back when kept local, and then stays local (no eviction there) | covered | `GroupFolderTest::testAColdFileInAGroupFolderComesBackWhenKeptLocal` | |

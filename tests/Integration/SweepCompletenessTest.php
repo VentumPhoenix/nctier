@@ -137,6 +137,8 @@ final class SweepCompletenessTest extends IntegrationTestCase {
 		file_put_contents($outside . '/a.jpg', $bytes);
 		symlink($outside, $outside . '/loop');
 		symlink($outside, $filesDir . '/Linked');
+		// A link whose target is gone is passed by, as Nextcloud passes it.
+		symlink($outside . '/gone', $filesDir . '/Dangling');
 		try {
 			$sweeps = $this->sweepFollowingSymlinks();
 			for ($i = 0; $i < 3; $i++) {
@@ -149,6 +151,7 @@ final class SweepCompletenessTest extends IntegrationTestCase {
 			self::assertFileExists($this->objectPath($original));
 		} finally {
 			unlink($filesDir . '/Linked');
+			unlink($filesDir . '/Dangling');
 			unlink($outside . '/loop');
 			self::removeTree($outside);
 		}
