@@ -25,12 +25,19 @@ versions with a suffix such as `-beta.1` are pre-releases.
 - The app's description and its admin page say to run
   `occ nctier:recall --all` before the app is disabled or removed: removing
   it does not bring cold files back.
+- `dev/appstore.sh` and `docs/releasing.md`: what it takes to publish nctier
+  in the Nextcloud App Store, from the certificate to each upload.
 
 ### Changed
 
 - Opening a cold file whose object the NAS does not have, or not in full,
   marks the object missing and notifies the administrators, as reading
   wrong content already did.
+- The licence in `appinfo/info.xml` is the SPDX identifier
+  `AGPL-3.0-or-later`, which the App Store asks of apps for Nextcloud 31 and
+  later.
+- The release archive carries the notes of a pre-release where the App
+  Store reads them: under `## [Unreleased]` in its `CHANGELOG.md`.
 
 ### Fixed
 

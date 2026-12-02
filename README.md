@@ -177,7 +177,12 @@ dev/test-upgrade.sh          # upgrade from the latest release: nothing lost (ne
 python3 tools/test_nctier_restore.py   # disaster-recovery tool
 dev/build-js.sh              # rebuild js/nctier-files.js from src/ after changing it
 dev/screenshots.sh           # retake the screenshots of the documentation
+dev/build-release.sh         # the release archive, as the release workflow builds it
+dev/appstore.sh              # certificate, registration and uploads for the App Store
 ```
+
+How releases are made, and how they get into the Nextcloud App Store:
+[docs/releasing.md](docs/releasing.md).
 
 The Files app integration (`src/files.js`) is bundled with esbuild into
 `js/nctier-files.js`, which is committed, so that installing the app needs
