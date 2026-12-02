@@ -10,7 +10,8 @@
 # It needs two repository secrets:
 #   APP_PRIVATE_KEY  the key whose certificate Nextcloud signed for "nctier"
 #   APPSTORE_TOKEN   API token of the App Store account owning the app
-# Without them, a release is published on GitHub only.
+# Without either, a release is published on GitHub only. With only one, or
+# one that is empty, the upload fails and says which one.
 name: App Store
 
 on:
@@ -47,14 +48,17 @@ jobs:
             echo "::error::Not a version: $VERSION"
             exit 1
           fi
-          if [ -n "$APP_PRIVATE_KEY" ] && [ -n "$APPSTORE_TOKEN" ]; then
+          missing=()
+          [ -n "$(printf '%s' "$APP_PRIVATE_KEY" | tr -d '[:space:]')" ] || missing+=(APP_PRIVATE_KEY)
+          [ -n "$(printf '%s' "$APPSTORE_TOKEN" | tr -d '[:space:]')" ] || missing+=(APPSTORE_TOKEN)
+          if [ ${#missing[@]} -eq 0 ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
-          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            echo "::error::The repository secrets APP_PRIVATE_KEY and APPSTORE_TOKEN are needed (docs/releasing.md)"
-            exit 1
-          else
+          elif [ ${#missing[@]} -eq 2 ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
             echo "::notice::No App Store secrets: $VERSION is published on GitHub only"
             echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Missing or empty repository secrets: ${missing[*]} (see docs/releasing.md)"
+            exit 1
           fi
 
       - name: Download the published archive
@@ -74,11 +78,13 @@ jobs:
           printf '%s\n' "$APP_PRIVATE_KEY" | tr -d '\r' > key.pem
           signature="$(openssl dgst -sha512 -sign key.pem "nctier-$VERSION.tar.gz" | openssl base64 -A)"
           rm -f key.pem
+          # A token pasted with a line break or a space still works.
+          token="$(printf '%s' "$APPSTORE_TOKEN" | tr -d '[:space:]')"
           download="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/nctier-$VERSION.tar.gz"
           jq -n --arg download "$download" --arg signature "$signature" \
             '{download: $download, signature: $signature, nightly: false}' > release.json
           status="$(curl -sS -o answer -w '%{http_code}' -X POST https://apps.nextcloud.com/api/v1/apps/releases \
-            -H "Authorization: Token $APPSTORE_TOKEN" -H "Content-Type: application/json" --data @release.json)"
+            -H "Authorization: Token $token" -H "Content-Type: application/json" --data @release.json)"
           case "$status" in
             200 | 201) echo "::notice::nctier $VERSION is in the App Store (HTTP $status): https://apps.nextcloud.com/apps/nctier" ;;
             *)
