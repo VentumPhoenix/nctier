@@ -150,7 +150,7 @@ class AdminController extends Controller {
 			'health' => json_decode($this->settings->get('health', 'null'), true),
 			'selfTest' => $selfTest,
 			'files' => $this->index->statistics(),
-			'objects' => $this->objects->statistics(),
+			'objects' => $this->objects->statistics($this->settings->storeId()),
 			'recallQueue' => $this->queue->count(),
 			'fileTypes' => FileTypes::CATEGORIES,
 			'pins' => $this->pins->count(),

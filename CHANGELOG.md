@@ -7,6 +7,14 @@
 All notable changes to nctier. Versions follow [Semantic Versioning](https://semver.org/);
 versions with a suffix such as `-beta.1` are pre-releases.
 
+## Unreleased
+
+### Changed
+
+- The objects on the NAS that the admin page and `occ nctier:status` count
+  are those of the store in use, no longer also those of a store used
+  before.
+
 ## 0.1.0-beta.6 — 2026-12-02
 
 Sixth beta: a user who cannot open a cold file learns why and what to

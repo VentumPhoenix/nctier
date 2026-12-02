@@ -49,7 +49,7 @@ class Status extends Command {
 			'markerOk' => null,
 			'storeError' => null,
 			'files' => $this->index->statistics(),
-			'objects' => $this->objects->statistics(),
+			'objects' => $this->objects->statistics($this->settings->storeId()),
 			'recallQueue' => $this->queue->count(),
 			// The store is probed below; the health check need not do it again.
 			'problems' => $this->health->problems(false),

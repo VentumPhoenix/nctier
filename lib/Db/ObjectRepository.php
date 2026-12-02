@@ -232,15 +232,20 @@ class ObjectRepository {
 	}
 
 	/**
+	 * @param ?string $storeId the objects of this store only; null: of every
+	 *        store this instance ever used
 	 * @return array<string, array{count: int, bytes: int}> keyed by state name
 	 */
-	public function statistics(): array {
+	public function statistics(?string $storeId = null): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('state')
 			->selectAlias($qb->func()->count('id'), 'n')
 			->selectAlias($qb->func()->sum('size'), 'bytes')
 			->from(self::TABLE)
 			->groupBy('state');
+		if ($storeId !== null) {
+			$qb->where($qb->expr()->eq('store_id', $qb->createNamedParameter($storeId)));
+		}
 		$result = $qb->executeQuery();
 		$stats = [];
 		while ($row = $result->fetch()) {
