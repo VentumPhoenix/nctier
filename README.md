@@ -8,7 +8,7 @@ Nextcloud, its apps and every sync client keep seeing each file exactly where
 it was: same name, size, modification time, file id, ETag and shares. Opening
 a cold file streams it from the NAS and keeps a local copy for a while.
 
-> **⚠️ Beta (0.1.0-beta.5).** nctier is tested extensively against real
+> **⚠️ Beta (0.1.0-beta.6).** nctier is tested extensively against real
 > Nextcloud 31 to 35 instances (WebDAV, shares, versions, trash bin, crashes,
 > NAS outages and a randomised model test), but it is new. Use it only with
 > data that has an independent backup, and keep snapshots of the NAS dataset.
@@ -84,14 +84,14 @@ independent safety net, and the cold files live only there.
 
 ## Installing the beta
 
-Beta versions carry a version like `0.1.0-beta.5`. Nextcloud offers them only
+Beta versions carry a version like `0.1.0-beta.6`. Nextcloud offers them only
 to administrators who ask for pre-releases, never as a regular update.
 
 **From a release archive** (works today):
 
 ```bash
 cd /var/www/nextcloud/custom_apps     # or apps/, wherever your apps live
-curl -L https://github.com/VentumPhoenix/nctier/releases/download/v0.1.0-beta.5/nctier-0.1.0-beta.5.tar.gz | tar xz
+curl -L https://github.com/VentumPhoenix/nctier/releases/download/v0.1.0-beta.6/nctier-0.1.0-beta.6.tar.gz | tar xz
 chown -R www-data:www-data nctier
 sudo -u www-data php ../occ app:enable nctier
 ```

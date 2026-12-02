@@ -7,7 +7,19 @@
 All notable changes to nctier. Versions follow [Semantic Versioning](https://semver.org/);
 versions with a suffix such as `-beta.1` are pre-releases.
 
-## Unreleased
+## 0.1.0-beta.6 — 2026-12-02
+
+Sixth beta: a user who cannot open a cold file learns why and what to
+do, in their language, and administrators get one log line when the NAS
+goes away and one when it is back, instead of a critical error for every
+download. The app's description and its admin page warn before the app is
+removed, and the release is ready for the Nextcloud App Store. **Use it
+only with data that has an independent backup**, and keep snapshots of the
+NAS dataset.
+
+**Updating from an earlier beta:** replace the `nctier` folder with the new
+one and run `occ upgrade`. Settings, cold files and the store on the NAS are
+kept; the update from 0.1.0-beta.5 is tested.
 
 ### Added
 
@@ -47,6 +59,8 @@ versions with a suffix such as `-beta.1` are pre-releases.
 
 ### Testing
 
+- Every scenario the design promises has a test: 267 of 267 (see
+  `docs/test-coverage.md`).
 - New tests for a public link to a cold file while the NAS is offline (the
   attempt uses up none of the link's downloads), listings of more objects
   than fit on one page (S3, SFTP), a NAS clock that is off by hours, memory
