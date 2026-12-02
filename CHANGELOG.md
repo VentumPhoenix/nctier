@@ -7,7 +7,18 @@
 All notable changes to nctier. Versions follow [Semantic Versioning](https://semver.org/);
 versions with a suffix such as `-beta.1` are pre-releases.
 
-## Unreleased
+## 0.1.0-beta.7 — 2026-12-02
+
+Seventh beta: the admin page shows where the data is, how the files in
+the user folders are spread over this server and the NAS, how full the
+server's disk is, and what nctier keeps on the NAS. **Use it only with
+data that has an independent backup**, and keep snapshots of the NAS
+dataset.
+
+**Updating from an earlier beta:** replace the `nctier` folder with the new
+one and run `occ upgrade`, or, if nctier came from the App Store, run
+`occ app:update nctier --allow-unstable`. Settings, cold files and the
+store on the NAS are kept; the update from 0.1.0-beta.6 is tested.
 
 ### Added
 
@@ -22,6 +33,15 @@ versions with a suffix such as `-beta.1` are pre-releases.
 - The objects on the NAS that the admin page and `occ nctier:status` count
   are those of the store in use, no longer also those of a store used
   before.
+
+### Testing
+
+- Every scenario the design promises has a test: 268 of 268 (see
+  `docs/test-coverage.md`).
+- A new test checks *Where the data is* to the byte: the user folders
+  only on this server, on both and only on the NAS, what nctier keeps on
+  the NAS of the store in use, and the disk; in the browser the bar, its
+  legend, the disk and the table.
 
 ## 0.1.0-beta.6 — 2026-12-02
 

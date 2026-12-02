@@ -32,7 +32,7 @@ The admin page checks the server for these and lists what is missing under
 
 ```bash
 cd /var/www/nextcloud/custom_apps     # or apps/, wherever your apps live
-curl -L https://github.com/VentumPhoenix/nctier/releases/download/v0.1.0-beta.6/nctier-0.1.0-beta.6.tar.gz | tar xz
+curl -L https://github.com/VentumPhoenix/nctier/releases/download/v0.1.0-beta.7/nctier-0.1.0-beta.7.tar.gz | tar xz
 chown -R www-data:www-data nctier
 sudo -u www-data php ../occ app:enable nctier
 ```
@@ -40,10 +40,17 @@ sudo -u www-data php ../occ app:enable nctier
 Each release lists the SHA-256 of its archive; compare it before you
 extract.
 
+**Installing** from the [App Store](https://apps.nextcloud.com/apps/nctier),
+where nctier is listed as a pre-release:
+`sudo -u www-data php occ app:install nctier --allow-unstable`. Do not
+switch the server's update channel to *beta* for this; that would offer
+beta versions of Nextcloud itself.
+
 **Updating** to a newer release: replace the `nctier` folder with the new
-one, then run `sudo -u www-data php occ upgrade`. Settings, cold files and
-the store on the NAS are kept; every release is tested by upgrading from the
-one before.
+one, then run `sudo -u www-data php occ upgrade`; or, if nctier came from
+the App Store, run `sudo -u www-data php occ app:update nctier --allow-unstable`.
+Settings, cold files and the store on the NAS are kept; every release is
+tested by upgrading from the one before.
 
 **Updating Nextcloud:** update nctier first, to a release that names the new
 Nextcloud version in its requirements. While nctier is disabled, which
