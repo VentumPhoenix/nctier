@@ -305,7 +305,9 @@ final class WebDavTest extends IntegrationTestCase {
 		self::assertTrue(Server::get(RecallService::class)->recallFile($this->file($uid, 'a.jpg')->getId(), false)->isDone(), 'Brought back with no quota left');
 		$this->assertNotPlaceholder($this->file($uid, 'a.jpg'));
 		self::assertSame($before['used'], $this->quota($uid)['used']);
-		self::assertTrue($content === $this->dav('GET', $uid, 'a.jpg')['body']);
+		// Read on the disk: Nextcloud 32.0.15 opens no file at all, not even
+		// for reading, while a user has no quota left (fixed after it).
+		self::assertTrue($content === file_get_contents($this->physicalPath($this->file($uid, 'a.jpg'))));
 	}
 
 	/**
