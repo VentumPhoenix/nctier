@@ -1,0 +1,88 @@
+# SPDX-FileCopyrightText: 2026 VentumPhoenix
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Uploads a release published on GitHub to the Nextcloud App Store: the
+# archive attached to the release, checked against its SHA-256 and signed
+# with the App Store key. The release workflow runs it after each release;
+# "Run workflow" in the Actions tab runs it for any published version, for
+# example to repeat an upload.
+#
+# It needs two repository secrets:
+#   APP_PRIVATE_KEY  the key whose certificate Nextcloud signed for "nctier"
+#   APPSTORE_TOKEN   API token of the App Store account owning the app
+# Without them, a release is published on GitHub only.
+name: App Store
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version of a release published on GitHub, e.g. 0.1.0-beta.6
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version of a release published on GitHub, e.g. 0.1.0-beta.6
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    name: Upload to the App Store
+    runs-on: ubuntu-latest
+    env:
+      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+      APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check the version and the secrets
+        id: check
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Not a version: $VERSION"
+            exit 1
+          fi
+          if [ -n "$APP_PRIVATE_KEY" ] && [ -n "$APPSTORE_TOKEN" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "::error::The repository secrets APP_PRIVATE_KEY and APPSTORE_TOKEN are needed (docs/releasing.md)"
+            exit 1
+          else
+            echo "::notice::No App Store secrets: $VERSION is published on GitHub only"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download the published archive
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/release"
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/release" \
+            --pattern "nctier-$VERSION.tar.gz" --pattern "nctier-$VERSION.tar.gz.sha256"
+          cd "$RUNNER_TEMP/release"
+          sha256sum -c "nctier-$VERSION.tar.gz.sha256"
+
+      - name: Sign and upload
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          cd "$RUNNER_TEMP/release"
+          install -m 600 /dev/null key.pem
+          printf '%s\n' "$APP_PRIVATE_KEY" | tr -d '\r' > key.pem
+          signature="$(openssl dgst -sha512 -sign key.pem "nctier-$VERSION.tar.gz" | openssl base64 -A)"
+          rm -f key.pem
+          download="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/nctier-$VERSION.tar.gz"
+          jq -n --arg download "$download" --arg signature "$signature" \
+            '{download: $download, signature: $signature, nightly: false}' > release.json
+          status="$(curl -sS -o answer -w '%{http_code}' -X POST https://apps.nextcloud.com/api/v1/apps/releases \
+            -H "Authorization: Token $APPSTORE_TOKEN" -H "Content-Type: application/json" --data @release.json)"
+          case "$status" in
+            200 | 201) echo "::notice::nctier $VERSION is in the App Store (HTTP $status): https://apps.nextcloud.com/apps/nctier" ;;
+            *)
+              echo "::error::The App Store answered HTTP $status: $(cat answer)"
+              exit 1
+              ;;
+          esac

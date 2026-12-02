@@ -6,9 +6,12 @@
 # pre-releases; Nextcloud offers them only to administrators who ask for
 # pre-releases.
 #
-# The App Store upload runs only when both secrets exist:
-#   APP_PRIVATE_KEY  the key whose certificate Nextcloud signed for "nctier"
-#   APPSTORE_TOKEN   API token of the App Store account owning the app
+# The tag can also come from a release created in GitHub's web interface:
+# the release then gets the archive attached, and the notes from
+# CHANGELOG.md if it has none.
+#
+# Then appstore.yml uploads the release to the Nextcloud App Store, when the
+# repository has the secrets APP_PRIVATE_KEY and APPSTORE_TOKEN.
 name: Release
 
 on:
@@ -28,9 +31,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    env:
-      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
-      APPSTORE_TOKEN: ${{ secrets.APPSTORE_TOKEN }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
 
@@ -56,14 +58,7 @@ jobs:
           xmllint --noout --schema "$RUNNER_TEMP/info.xsd" appinfo/info.xml
 
       - name: Build the archive
-        run: |
-          if [ -n "$APP_PRIVATE_KEY" ]; then
-            install -m 600 /dev/null "$RUNNER_TEMP/nctier.key"
-            printf '%s\n' "$APP_PRIVATE_KEY" > "$RUNNER_TEMP/nctier.key"
-            export NCTIER_SIGNING_KEY="$RUNNER_TEMP/nctier.key"
-          fi
-          bash dev/build-release.sh
-          rm -f "$RUNNER_TEMP/nctier.key"
+        run: bash dev/build-release.sh
 
       - name: Release notes from CHANGELOG.md
         env:
@@ -82,32 +77,37 @@ jobs:
             echo
             echo "**Install:** extract into \`custom_apps/\` and run \`occ app:enable nctier\` (see README)."
             echo
-            echo "SHA-256: \`$(cut -d ' ' -f 1 build/artifacts/nctier-$VERSION.tar.gz.sha256)\`"
+            echo "SHA-256: \`$(cut -d ' ' -f 1 "build/artifacts/nctier-$VERSION.tar.gz.sha256")\`"
           } >> "$RUNNER_TEMP/notes.md"
 
-      - name: Create the GitHub release
+      - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
           PRERELEASE: ${{ steps.version.outputs.prerelease }}
         run: |
-          flags=(--verify-tag --title "nctier $VERSION" --notes-file "$RUNNER_TEMP/notes.md")
-          if [ "$PRERELEASE" = true ]; then
-            flags+=(--prerelease)
+          assets=("build/artifacts/nctier-$VERSION.tar.gz" "build/artifacts/nctier-$VERSION.tar.gz.sha256")
+          if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            flags=(--verify-tag --title "nctier $VERSION" --notes-file "$RUNNER_TEMP/notes.md")
+            if [ "$PRERELEASE" = true ]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$GITHUB_REF_NAME" "${flags[@]}" "${assets[@]}"
+            exit 0
           fi
-          gh release create "$GITHUB_REF_NAME" "${flags[@]}" \
-            "build/artifacts/nctier-$VERSION.tar.gz" \
-            "build/artifacts/nctier-$VERSION.tar.gz.sha256"
+          # Created in GitHub's web interface: attach the archive, mark a
+          # version with a suffix as pre-release, and add the notes if the
+          # release has none.
+          gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+          gh release edit "$GITHUB_REF_NAME" --prerelease="$PRERELEASE"
+          if [ -z "$(gh release view "$GITHUB_REF_NAME" --json body --jq .body | tr -d '[:space:]')" ]; then
+            gh release edit "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
 
-      - name: Publish to the Nextcloud App Store
-        if: env.APPSTORE_TOKEN != '' && env.APP_PRIVATE_KEY != ''
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          download="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/nctier-$VERSION.tar.gz"
-          jq -n --arg download "$download" --rawfile signature "build/artifacts/nctier-$VERSION.tar.gz.sig" \
-            '{download: $download, signature: $signature, nightly: false}' > "$RUNNER_TEMP/release.json"
-          curl -fsS -X POST https://apps.nextcloud.com/api/v1/apps/releases \
-            -H "Authorization: Token $APPSTORE_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data "@$RUNNER_TEMP/release.json"
+  appstore:
+    name: App Store
+    needs: release
+    uses: ./.github/workflows/appstore.yml
+    with:
+      version: ${{ needs.release.outputs.version }}
+    secrets: inherit

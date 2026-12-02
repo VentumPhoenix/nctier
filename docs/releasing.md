@@ -16,7 +16,14 @@
 `appinfo/info.xml` against the App Store schema, builds the archive with
 `dev/build-release.sh` and publishes a GitHub release: the notes of that
 section, the archive and its SHA-256. A version with a suffix, such as
-`0.1.0-beta.6`, becomes a pre-release.
+`0.1.0-beta.6`, becomes a pre-release. Then the release goes to the App
+Store (below).
+
+Instead of pushing the tag, you can create the release in GitHub's web
+interface with a new tag `v<version>`; step 1 is needed all the same, as the
+workflow stops if the tag and `appinfo/info.xml` differ. The release is
+visible at once then, and gets the archive once the tests passed. Without
+notes of its own, it gets those of `CHANGELOG.md`.
 
 ## The Nextcloud App Store
 
@@ -43,8 +50,16 @@ section, the archive and its SHA-256. A version with a suffix, such as
 
 - **Automatically:** with the repository secrets `APP_PRIVATE_KEY` (the key)
   and `APPSTORE_TOKEN` (the API token of the App Store account,
-  <https://apps.nextcloud.com/account/token>), the release workflow uploads
-  every release to the App Store after publishing it on GitHub.
+  <https://apps.nextcloud.com/account/token>), `.github/workflows/appstore.yml`
+  uploads every release to the App Store once it is published on GitHub: it
+  signs the archive attached to the release. *App Store* → *Run workflow* in
+  the Actions tab uploads any published version, for example again after an
+  error. Setting the secrets, in Git Bash:
+
+  ```bash
+  tr -d '\r' < ~/.nextcloud/certificates/nctier.key | gh secret set APP_PRIVATE_KEY --repo VentumPhoenix/nctier
+  gh secret set APPSTORE_TOKEN --repo VentumPhoenix/nctier
+  ```
 - **By hand:** `dev/appstore.sh release <version>` checks the published
   archive against its SHA-256 and writes the download link and the signature
   that <https://apps.nextcloud.com/developer/apps/releases/new> asks for into a
