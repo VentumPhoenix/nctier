@@ -54,6 +54,192 @@
 		return seconds ? new Date(seconds * 1000).toLocaleString() : '—'
 	}
 
+	/**
+	 * The shares of parts in whole percent that add up to 100: rounded down,
+	 * the rest to the largest remainders. A part that is not zero shows at
+	 * least "<1%".
+	 */
+	function shares(values) {
+		const whole = values.reduce((sum, value) => sum + value, 0)
+		if (whole <= 0) {
+			return values.map(() => '0%')
+		}
+		const exact = values.map((value) => (value / whole) * 100)
+		const rounded = exact.map(Math.floor)
+		let rest = 100 - rounded.reduce((sum, value) => sum + value, 0)
+		exact.map((value, index) => ({ index, remainder: value - Math.floor(value) }))
+			.sort((a, b) => b.remainder - a.remainder)
+			.forEach(({ index }) => {
+				if (rest > 0) {
+					rounded[index]++
+					rest--
+				}
+			})
+		return rounded.map((share, index) => (values[index] > 0 && share < 1 ? '<1%' : share + '%'))
+	}
+
+	let usageObserver = null
+
+	/**
+	 * Where the data is: the files in the user folders by place, as a bar of
+	 * three parts with their legend and a table, what lies on this server and
+	 * on the NAS, and the disk of this server. The parts keep their colors in
+	 * this order (css/admin.css); every value is also written out as text.
+	 */
+	function renderUsage(status) {
+		const card = document.getElementById('nctier-usage')
+		const usage = status.usage
+		if (!card || !usage) {
+			return
+		}
+		if (usageObserver) {
+			usageObserver.disconnect()
+			usageObserver = null
+		}
+		card.textContent = ''
+		card.hidden = false
+		const files = usage.userFiles
+		const parts = [
+			{ name: translate('Only on this server'), bytes: files.hot },
+			{ name: translate('On this server and on the NAS'), bytes: files.cached },
+			{ name: translate('Only on the NAS'), bytes: files.cold },
+		]
+		const whole = parts.reduce((sum, part) => sum + part.bytes, 0)
+		shares(parts.map((part) => part.bytes)).forEach((share, index) => {
+			parts[index].share = share
+		})
+
+		card.appendChild(el('h3', translate('Where the data is')))
+		card.appendChild(el('p', translate('Files in the user folders: {size}', { size: bytes(whole) }), 'nctier-usage-subtitle'))
+
+		if (whole === 0) {
+			card.appendChild(el('p', translate('No files in the user folders yet.')))
+		} else {
+			const tooltip = el('div', null, 'nctier-tooltip')
+			tooltip.hidden = true
+			const bar = el('div', null, 'nctier-segments')
+			bar.setAttribute('role', 'group')
+			bar.setAttribute('aria-label', translate('Files in the user folders by place'))
+			parts.forEach((part, index) => {
+				if (part.bytes <= 0) {
+					return
+				}
+				const share = part.share
+				const segment = el('div', null, 'nctier-segment nctier-series-' + (index + 1))
+				segment.style.flexGrow = String((part.bytes / whole) * 100)
+				segment.tabIndex = 0
+				segment.setAttribute('aria-label', part.name + ': ' + bytes(part.bytes) + ' (' + share + ')')
+				segment.appendChild(el('span', share, 'nctier-segment-label'))
+				const show = () => {
+					tooltip.textContent = ''
+					tooltip.appendChild(el('strong', bytes(part.bytes)))
+					tooltip.appendChild(el('span', part.name + ' · ' + share))
+					tooltip.hidden = false
+					const box = card.getBoundingClientRect()
+					const mark = segment.getBoundingClientRect()
+					tooltip.style.left = (mark.left - box.left + mark.width / 2) + 'px'
+					tooltip.style.top = (mark.top - box.top - 6) + 'px'
+				}
+				const hide = () => {
+					tooltip.hidden = true
+				}
+				segment.addEventListener('pointerenter', show)
+				segment.addEventListener('focus', show)
+				segment.addEventListener('pointerleave', hide)
+				segment.addEventListener('blur', hide)
+				bar.appendChild(segment)
+			})
+			card.appendChild(bar)
+			card.appendChild(tooltip)
+
+			// A share is printed on its part only where it fits, measured after
+			// layout and again when the page changes its width.
+			const fitLabels = () => {
+				bar.querySelectorAll('.nctier-segment').forEach((segment) => {
+					const label = segment.querySelector('.nctier-segment-label')
+					label.hidden = false
+					label.hidden = label.offsetWidth + 16 > segment.clientWidth
+				})
+			}
+			fitLabels()
+			if (typeof ResizeObserver === 'function') {
+				usageObserver = new ResizeObserver(fitLabels)
+				usageObserver.observe(bar)
+			}
+
+			const legend = el('ul', null, 'nctier-legend')
+			parts.forEach((part, index) => {
+				const item = el('li')
+				item.appendChild(el('span', null, 'nctier-swatch nctier-series-' + (index + 1)))
+				item.appendChild(el('span', part.name))
+				item.appendChild(el('span', bytes(part.bytes), 'nctier-legend-value'))
+				legend.appendChild(item)
+			})
+			card.appendChild(legend)
+		}
+
+		const tiles = el('div', null, 'nctier-tiles')
+		const tile = (label, value, note) => {
+			const node = el('div', null, 'nctier-tile')
+			node.appendChild(el('span', label, 'nctier-tile-label'))
+			node.appendChild(el('span', value, 'nctier-tile-value'))
+			node.appendChild(el('span', note, 'nctier-note'))
+			tiles.appendChild(node)
+		}
+		tile(translate('On this server'), bytes(files.hot + files.cached), translate('Files in the user folders'))
+		tile(translate('On the NAS'), bytes(usage.nas.present + usage.nas.trashed), usage.nas.trashed > 0
+			? translate('Kept there by nctier, {size} of it in its trash', { size: bytes(usage.nas.trashed) })
+			: translate('Kept there by nctier'))
+		card.appendChild(tiles)
+
+		if (usage.server && usage.server.total > 0) {
+			const used = Math.max(0, usage.server.total - usage.server.free)
+			const share = Math.round((used / usage.server.total) * 100)
+			const disk = el('div', null, 'nctier-disk')
+			disk.appendChild(el('span', translate('Disk of this server'), 'nctier-tile-label'))
+			const meter = el('div', null, 'nctier-meter')
+			meter.setAttribute('role', 'meter')
+			meter.setAttribute('aria-label', translate('Disk of this server'))
+			meter.setAttribute('aria-valuemin', '0')
+			meter.setAttribute('aria-valuemax', '100')
+			meter.setAttribute('aria-valuenow', String(share))
+			const fill = el('div', null, 'nctier-meter-fill')
+			fill.style.width = ((used / usage.server.total) * 100).toFixed(1) + '%'
+			meter.appendChild(fill)
+			disk.appendChild(meter)
+			disk.appendChild(el('span', translate('{used} of {total} used ({percent}), {free} free', {
+				used: bytes(used),
+				total: bytes(usage.server.total),
+				percent: share + '%',
+				free: bytes(usage.server.free),
+			})))
+			if (files.cold > 0) {
+				disk.appendChild(el('span', translate('Files only on the NAS take up no space here: {size}.', { size: bytes(files.cold) }), 'nctier-note'))
+			}
+			card.appendChild(disk)
+		}
+
+		if (files.elsewhere > 0) {
+			card.appendChild(el('p', translate('Not included above: {size} of cold files and local copies in group folders and other storages.', { size: bytes(files.elsewhere) }), 'nctier-note'))
+		}
+
+		if (whole > 0) {
+			const details = el('details', null, 'nctier-usage-table')
+			details.appendChild(el('summary', translate('Show as a table')))
+			const table = el('table')
+			const row = (cells, tag) => {
+				const tr = el('tr')
+				cells.forEach((cell) => tr.appendChild(el(tag, cell)))
+				table.appendChild(tr)
+			}
+			row([translate('Place'), translate('Size'), translate('Share')], 'th')
+			parts.forEach((part) => row([part.name, bytes(part.bytes), part.share], 'td'))
+			row([translate('Total'), bytes(whole), '100%'], 'td')
+			details.appendChild(table)
+			card.appendChild(details)
+		}
+	}
+
 	function showResult(id, text, isError) {
 		const node = document.getElementById(id)
 		node.hidden = false
@@ -245,6 +431,7 @@
 		try {
 			const status = await api('GET', '/api/status')
 			renderStatus(status)
+			renderUsage(status)
 			return status
 		} catch (error) {
 			document.getElementById('nctier-status').textContent = translate('Could not load the status: {error}', { error: error.message })

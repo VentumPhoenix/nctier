@@ -97,6 +97,18 @@ test('the admin page has a simple and an advanced view', async ({ page }) => {
 	await expect(page.locator('#nctier-removal')).toContainText('Before you disable or remove nctier, run occ nctier:recall --all')
 	await expect(page.locator('#nctier-removal code')).toHaveText('occ nctier:recall --all')
 
+	// Where the data is: the user folders by place, the NAS, the disk.
+	const usage = page.locator('#nctier-usage')
+	await expect(usage.getByRole('heading', { name: 'Where the data is' })).toBeVisible()
+	await expect(usage.getByRole('group', { name: 'Files in the user folders by place' })).toBeVisible()
+	await expect(usage.locator('.nctier-segment.nctier-series-3')).toHaveAttribute('aria-label', /^Only on the NAS: /)
+	for (const name of ['Only on this server', 'On this server and on the NAS', 'Only on the NAS']) {
+		await expect(usage.locator('.nctier-legend').getByText(name, { exact: true })).toBeVisible()
+	}
+	await expect(usage.getByRole('meter', { name: 'Disk of this server' })).toBeVisible()
+	await usage.getByText('Show as a table').click()
+	await expect(usage.locator('.nctier-usage-table td', { hasText: 'Total' })).toBeVisible()
+
 	await page.getByRole('tab', { name: 'Simple' }).click()
 	await expect(page.getByLabel('Pictures (also raw photos)')).toBeChecked()
 	await expect(page.getByLabel('Archives (zip, 7z, rar, tar, gz, …)')).toBeChecked()

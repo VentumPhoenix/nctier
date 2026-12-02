@@ -16,6 +16,8 @@ use OCA\NcTier\BackgroundJob\TierJob;
 use OCA\NcTier\Controller\AdminController;
 use OCA\NcTier\Db\RecallQueue;
 use OCA\NcTier\Service\ManifestService;
+use OCA\NcTier\Service\RecallService;
+use OCA\NcTier\Service\StorageUsage;
 use OCA\NcTier\Service\StoreIdentity;
 use OCA\NcTier\Store\ObjectPaths;
 use OCA\NcTier\Store\Sftp\SftpStore;
@@ -154,7 +156,7 @@ final class AdministrationTest extends IntegrationTestCase {
 	public function testAdminEndpoints(): void {
 		$controller = Server::get(AdminController::class);
 		$status = $controller->status()->getData();
-		foreach (['settings', 'effective', 'store', 'storeId', 'problems', 'selfTest', 'files', 'objects'] as $key) {
+		foreach (['settings', 'effective', 'store', 'storeId', 'problems', 'selfTest', 'files', 'objects', 'usage'] as $key) {
 			self::assertArrayHasKey($key, $status);
 		}
 		$checks = array_column($status['selfTest'], 'status', 'check');
@@ -187,6 +189,39 @@ final class AdministrationTest extends IntegrationTestCase {
 		// Another type of store starts afresh.
 		self::assertSame(200, $controller->saveStore('local', ['path' => '/srv/nas/elsewhere'])->getStatus());
 		self::assertSame(['path' => '/srv/nas/elsewhere'], $this->stores->config()->options);
+	}
+
+	/**
+	 * The card "Where the data is" of the admin page: the files in the user
+	 * folders only on this server, on this server and on the NAS, and only on
+	 * the NAS; what nctier keeps on the NAS; and the disk of this server.
+	 */
+	public function testTheAdminPageShowsWhereTheDataIs(): void {
+		$usage = Server::get(StorageUsage::class);
+		$uid = $this->createUser();
+		// The first file sets up the user's folder, with whatever comes with it.
+		$this->writeFile($uid, 'first.txt', 'x');
+		$before = $usage->summary();
+
+		$this->writeFile($uid, 'Photos/hot.jpg', self::randomContent(200_000));
+		$this->age($this->writeFile($uid, 'Photos/cold.jpg', self::randomContent(300_000)));
+		$this->age($this->writeFile($uid, 'Photos/back.jpg', self::randomContent(400_000)));
+		$this->tier();
+		self::assertTrue(Server::get(RecallService::class)->recallFile($this->file($uid, 'Photos/back.jpg')->getId(), false)->isDone());
+		$after = $usage->summary();
+
+		$grew = static fn (string $part): int => $after['userFiles'][$part] - $before['userFiles'][$part];
+		self::assertSame(200_000, $grew('hot'), 'Only on this server');
+		self::assertSame(400_000, $grew('cached'), 'On this server and on the NAS');
+		self::assertSame(300_000, $grew('cold'), 'Only on the NAS');
+		self::assertSame(0, $grew('elsewhere'), 'Nothing outside the user folders');
+		self::assertSame(700_000, $after['nas']['present'] - $before['nas']['present'], 'Both are kept on the NAS');
+		self::assertGreaterThan(0, $after['server']['total'] ?? 0);
+		self::assertLessThanOrEqual($after['server']['total'], $after['server']['free']);
+
+		$shown = Server::get(AdminController::class)->status()->getData()['usage'];
+		self::assertSame($after['userFiles'], $shown['userFiles'], 'The page gets the same');
+		self::assertSame($after['nas'], $shown['nas']);
 	}
 
 	/**

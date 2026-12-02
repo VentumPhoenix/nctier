@@ -43,6 +43,7 @@ from the NAS. Everything that only looks at metadata, including
 | Folders | always stay local, so browsing never waits for the NAS |
 | Files app | cold files carry a cloud; the *Cold storage* tab in a file's details shows its state and has *Never move this file to cold storage* |
 | Opening a cold file | streamed from the NAS (range requests work), then kept locally for a while |
+| Admin page | shows where the data is: only on this server, on this server and on the NAS, only on the NAS; how full the server's disk is, and what nctier keeps on the NAS |
 | NAS offline | cold files fail with a retryable error (HTTP 503), never with wrong data; users are told why and what to do, and the Files app marks cold files as not available |
 
 The full design, including every safety argument, is in

@@ -248,6 +248,53 @@ class FileIndex {
 	}
 
 	/**
+	 * The size of the files in the users' folders: the folder "files" of every
+	 * home storage, whose size Nextcloud keeps. Cold files count at their full
+	 * size. One lookup per user, by the index of the file cache.
+	 */
+	public function sizeOfUserFolders(): int {
+		$qb = $this->db->getQueryBuilder();
+		$qb->selectAlias($qb->func()->sum('f.size'), 'bytes')
+			->from('storages', 's')
+			->innerJoin('s', 'filecache', 'f', $qb->expr()->andX(
+				$qb->expr()->eq('f.storage', 's.numeric_id'),
+				$qb->expr()->eq('f.path_hash', $qb->createNamedParameter(md5('files'))),
+			))
+			->where($qb->expr()->like('s.id', $qb->createNamedParameter($this->db->escapeLikeParameter('home::') . '%')))
+			// A folder that was never scanned has no size yet (-1).
+			->andWhere($qb->expr()->gt('f.size', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)));
+		$result = $qb->executeQuery();
+		$bytes = (int)$result->fetchOne();
+		$result->closeCursor();
+		return $bytes;
+	}
+
+	/**
+	 * Cold files and local copies in the users' folders, as sizeOfUserFolders()
+	 * counts them: not in trash bins, versions, group folders or other storages.
+	 *
+	 * @return array<string, int> bytes, keyed by state name
+	 */
+	public function statisticsOfUserFolders(): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('i.state')
+			->selectAlias($qb->func()->sum('i.local_size'), 'bytes')
+			->from(self::TABLE, 'i')
+			->innerJoin('i', 'filecache', 'f', $qb->expr()->eq('f.fileid', 'i.fileid'))
+			->innerJoin('f', 'storages', 's', $qb->expr()->eq('s.numeric_id', 'f.storage'))
+			->where($qb->expr()->like('s.id', $qb->createNamedParameter($this->db->escapeLikeParameter('home::') . '%')))
+			->andWhere($qb->expr()->like('f.path', $qb->createNamedParameter('files/%')))
+			->groupBy('i.state');
+		$result = $qb->executeQuery();
+		$bytes = [];
+		while ($row = $result->fetch()) {
+			$bytes[FileState::name((int)$row['state'])] = (int)$row['bytes'];
+		}
+		$result->closeCursor();
+		return $bytes;
+	}
+
+	/**
 	 * @return list<FileRow>
 	 */
 	private function many(IQueryBuilder $qb): array {

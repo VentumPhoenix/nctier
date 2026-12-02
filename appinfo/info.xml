@@ -18,6 +18,7 @@
 Nextcloud, its apps and all sync clients keep seeing every file exactly where it was: same name, size, date and sharing. Opening a cold file streams it from the NAS and keeps a local copy for a while.
 
 - Users see which files are cold (a cloud in the file list) and can keep files and folders local
+- The admin page shows where the data is: only on the server, on both, or only on the NAS, and how full the server's disk is
 - Folders and previews stay local: photo libraries remain browsable, also while the NAS is offline, and a cold picture is fetched only when someone opens the original
 - You choose which kinds of files move; by default the storage hogs: pictures, videos, archives and disk images
 - Uploads always go to the local disk, even while the NAS is offline
@@ -45,6 +46,7 @@ Update nctier before updating Nextcloud: while the app is disabled, cold files c
 	<bugs>https://github.com/VentumPhoenix/nctier/issues</bugs>
 	<repository type="git">https://github.com/VentumPhoenix/nctier.git</repository>
 	<screenshot>https://raw.githubusercontent.com/VentumPhoenix/nctier/main/docs/screenshots/files.png</screenshot>
+	<screenshot>https://raw.githubusercontent.com/VentumPhoenix/nctier/main/docs/screenshots/usage.png</screenshot>
 	<screenshot>https://raw.githubusercontent.com/VentumPhoenix/nctier/main/docs/screenshots/admin.png</screenshot>
 	<dependencies>
 		<php min-version="8.1"/>

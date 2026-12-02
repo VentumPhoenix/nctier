@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\NcTier\Tests\Integration;
 
 use OCA\NcTier\Service\FileStateService;
+use OCA\NcTier\Service\RecallService;
 use OCP\IConfig;
 use OCP\IUserManager;
 use OCP\Server;
@@ -55,11 +56,16 @@ final class E2eFixtureTest extends IntegrationTestCase {
 		$pinned = $this->writeFile(self::USER, 'Holiday/pinned.jpg', self::picture('Toucan.jpg'));
 		$this->writeFile(self::USER, 'Holiday/notes.txt', self::randomContent(100_000));
 		$this->age($cold);
+		// For the card "Where the data is" of the admin page: a video only on
+		// the NAS, and one brought back, on this server and on the NAS.
+		$this->age($this->writeFile(self::USER, 'Videos/Summer.mp4', self::randomContent(24 * 1024 * 1024)));
+		$this->age($this->writeFile(self::USER, 'Videos/Birthday.mp4', self::randomContent(8 * 1024 * 1024)));
 		$users->get(self::USER_DE)?->delete();
 		$users->createUser(self::USER_DE, self::PASSWORD);
 		Server::get(IConfig::class)->setUserValue(self::USER_DE, 'core', 'lang', 'de');
 		$this->age($this->writeFile(self::USER_DE, 'Urlaub/kalt.jpg', self::picture('Birdie.jpg')));
 		$this->tier();
+		self::assertTrue(Server::get(RecallService::class)->recallFile($this->file(self::USER, 'Videos/Birthday.mp4')->getId(), false)->isDone());
 		Server::get(FileStateService::class)->setPinned($this->file(self::USER, 'Holiday/pinned.jpg'), self::USER, true);
 		// The admin page shows the defaults.
 		$this->settings->set('mimetypes', '');

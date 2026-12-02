@@ -21,6 +21,14 @@ test('the Files app with a cold file and its tab', async ({ page }) => {
 	await page.screenshot({ path: 'results/screenshots/files.png' })
 })
 
+test('the admin page, where the data is', async ({ page }) => {
+	await login(page, 'admin', 'admin')
+	await page.goto('/index.php/settings/admin/nctier')
+	const usage = page.locator('#nctier-usage')
+	await expect(usage.getByRole('group', { name: 'Files in the user folders by place' })).toBeVisible()
+	await usage.screenshot({ path: 'results/screenshots/usage.png' })
+})
+
 test('the admin page, simple view', async ({ page }) => {
 	// Tall enough that the settings do not scroll inside the page.
 	await page.setViewportSize({ width: 1440, height: 1800 })

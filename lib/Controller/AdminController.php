@@ -20,6 +20,7 @@ use OCA\NcTier\Service\HealthService;
 use OCA\NcTier\Service\RunOptions;
 use OCA\NcTier\Service\SelfTest;
 use OCA\NcTier\Service\Settings;
+use OCA\NcTier\Service\StorageUsage;
 use OCA\NcTier\Service\StoreIdentity;
 use OCA\NcTier\Service\StoreProvider;
 use OCA\NcTier\Service\SweepService;
@@ -104,6 +105,7 @@ class AdminController extends Controller {
 		private readonly ITempManager $tempManager,
 		private readonly IEventDispatcher $events,
 		private readonly IUserSession $userSession,
+		private readonly StorageUsage $usage,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -151,6 +153,8 @@ class AdminController extends Controller {
 			'selfTest' => $selfTest,
 			'files' => $this->index->statistics(),
 			'objects' => $this->objects->statistics($this->settings->storeId()),
+			// Where the data is: on this server, on the NAS, or on both.
+			'usage' => $this->usage->summary(),
 			'recallQueue' => $this->queue->count(),
 			'fileTypes' => FileTypes::CATEGORIES,
 			'pins' => $this->pins->count(),

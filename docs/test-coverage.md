@@ -16,7 +16,7 @@ left before nctier is tried on real data and before 0.1.0 leaves beta.
   - **P2**: documented behaviour that a user relies on.
   - **P3**: convenience, diagnostics, edge cases with no risk to data.
 
-All 267 scenarios below are covered. The §14 table only refers back to
+All 268 scenarios below are covered. The §14 table only refers back to
 rows elsewhere and is not counted.
 
 ## Read this first
@@ -415,6 +415,7 @@ Fix them along with the tests.
 | A non-admin user gets 403 from every endpoint, nothing changes, and without a login nothing is answered | covered | `WebDavTest::testAdminApiIsForAdministratorsOnly` | |
 | Changes on the admin page go to Nextcloud's audit log (connection, settings, key pair), secrets only by name, nothing when nothing changed | covered | `AdministrationTest::testChangesOnTheAdminPageGoToTheAuditLog` | |
 | Store credentials are stored encrypted, not in plain text | covered | `AdministrationTest::testStoreCredentialsAreEncryptedInTheDatabase` | |
+| *Where the data is*: the user folders only on this server, on this server and on the NAS, and only on the NAS, to the byte; what nctier keeps on the NAS of the store in use; the disk of the data directory; in the browser the bar, its legend, the disk and the table | covered | `AdministrationTest::testTheAdminPageShowsWhereTheDataIs`, `tests/e2e/ui.spec.mjs` ("the admin page has a simple and an advanced view") | |
 | Admin page in a browser: simple and advanced view, file types by category, saving, the connection test, the dry run | covered | `tests/e2e/ui.spec.mjs` (`dev/test-e2e.sh`), on Nextcloud 31 and 35 | |
 | The admin page shows every switch as it is in effect, a default included | covered | `AdministrationTest::testTheAdminPageShowsEverySwitchAsItIsInEffect`, `tests/e2e/ui.spec.mjs` | |
 | Admin page in a browser: an SFTP server set up through the form, its host key detected, the connection tested (a location without the configured store's marker is reported), a key pair generated (it replaces the password, and a password typed in replaces the key), a new store refused while files are cold | covered | `tests/e2e/ui.spec.mjs` ("the admin page connects an SFTP server"), `AdministrationTest::testStoreEndpointsOfTheAdminPage` | |

@@ -9,6 +9,14 @@ versions with a suffix such as `-beta.1` are pre-releases.
 
 ## Unreleased
 
+### Added
+
+- *Where the data is* at the top of the admin page: how the files in the
+  user folders are spread over this server and the NAS (only here, on both,
+  only on the NAS) as a bar with a legend and a table, how much of them lies
+  on this server, how much nctier keeps on the NAS, and how full the disk of
+  the data directory is.
+
 ### Changed
 
 - The objects on the NAS that the admin page and `occ nctier:status` count

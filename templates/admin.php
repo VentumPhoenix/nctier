@@ -29,6 +29,7 @@
 	</div>
 	<p class="settings-hint" data-level="simple-only"><?php p($l->t('The most important settings. Everything else has sensible defaults; "Advanced" shows all of it.')); ?></p>
 
+	<div id="nctier-usage" class="nctier-card nctier-usage" hidden></div>
 	<div id="nctier-status" class="nctier-card" aria-live="polite"><?php p($l->t('Loading…')); ?></div>
 
 	<h3><?php p($l->t('1. Cold storage')); ?></h3>

@@ -202,6 +202,16 @@ Users see which files are cold and can keep files local; see the
 
 ## 6. Watching it
 
+- At the top of the admin page, *Where the data is* shows how the files in
+  the user folders are spread: only on this server, on this server and on
+  the NAS (local copies of cold files), and only on the NAS. Below the bar:
+  how much of it lies on this server, how much nctier keeps on the NAS (its
+  trash there included), and how full the disk of the data directory is.
+  Cold files and local copies in group folders and other storages are not
+  in the bar; the card names their size. *Show as a table* gives every
+  value as text.
+
+  ![Where the data is: the user folders by place, this server, the NAS](screenshots/usage.png)
 - The admin page shows the state: cold files, local copies, objects on the
   NAS, the last sweep and health check, and problems.
 - Administrators get a Nextcloud notification for every problem, once. An
