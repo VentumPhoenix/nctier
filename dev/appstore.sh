@@ -7,11 +7,14 @@
 # Store documentation puts them; the key never leaves that folder.
 #
 #   dev/appstore.sh request            create the key and the certificate request (nctier.csr)
-#   dev/appstore.sh register           check the certificate Nextcloud signed (nctier.crt) and
-#                                      print what https://apps.nextcloud.com/developer/apps/new asks for
-#   dev/appstore.sh release <version>  check a published release and print the download link and
+#   dev/appstore.sh register           check the certificate Nextcloud signed (nctier.crt) and write
+#                                      what https://apps.nextcloud.com/developer/apps/new asks for
+#   dev/appstore.sh release <version>  check a published release and write the download link and
 #                                      signature that https://apps.nextcloud.com/developer/apps/releases/new
 #                                      asks for; with APPSTORE_TOKEN set, upload it instead
+#
+# The values go into files next to the key, one file for each field of the form:
+# its whole content belongs into that field.
 set -euo pipefail
 
 app=nctier
@@ -53,11 +56,11 @@ register)
 	[ "$(openssl x509 -in "$crt" -noout -pubkey)" = "$(openssl pkey -in "$key" -pubout)" ] \
 		|| fail "$crt does not belong to $key"
 	openssl x509 -in "$crt" -noout -subject | grep -Eq "CN ?= ?$app\$" || fail "$crt is not issued for $app"
-	echo "Certificate (paste all of it):"
-	cat "$crt"
-	echo
-	echo "Signature:"
-	printf '%s' "$app" | openssl dgst -sha512 -sign "$key" | openssl base64
+	cp "$crt" "$dir/$app-register-certificate.txt"
+	printf '%s' "$app" | openssl dgst -sha512 -sign "$key" | openssl base64 > "$dir/$app-register-signature.txt"
+	echo "On https://apps.nextcloud.com/developer/apps/new, paste the whole content of"
+	echo "  $dir/$app-register-certificate.txt into the field for the public certificate,"
+	echo "  $dir/$app-register-signature.txt into the field for the signature of the app id."
 	;;
 release)
 	version="${2:-}"
@@ -78,9 +81,12 @@ release)
 	fi
 	signature="$(openssl dgst -sha512 -sign "$key" "$work/$archive" | openssl base64 -A)"
 	if [ -z "${APPSTORE_TOKEN:-}" ]; then
-		echo "Download:  $download"
-		echo "Nightly:   no"
-		echo "Signature: $signature"
+		printf '%s\n' "$download" > "$dir/$app-$version-download.txt"
+		printf '%s\n' "$signature" > "$dir/$app-$version-signature.txt"
+		echo "On https://apps.nextcloud.com/developer/apps/releases/new, paste the whole content of"
+		echo "  $dir/$app-$version-download.txt into the field Download,"
+		echo "  $dir/$app-$version-signature.txt into the field Signature,"
+		echo "and leave Nightly off."
 		exit 0
 	fi
 	status="$(curl -sS -o "$work/answer" -w '%{http_code}' -X POST https://apps.nextcloud.com/api/v1/apps/releases \
@@ -92,7 +98,7 @@ release)
 	esac
 	;;
 *)
-	sed -n '5,14p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '5,17p' "$0" | sed 's/^# \{0,1\}//'
 	exit 1
 	;;
 esac

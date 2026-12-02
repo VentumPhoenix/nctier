@@ -35,8 +35,9 @@ section, the archive and its SHA-256. A version with a suffix, such as
    asks. Nextcloud answers with the certificate; save it as
    `~/.nextcloud/certificates/nctier.crt`.
 3. `dev/appstore.sh register` checks that the certificate belongs to the key
-   and prints the certificate and the signature that
-   <https://apps.nextcloud.com/developer/apps/new> asks for.
+   and writes the certificate and the signature that
+   <https://apps.nextcloud.com/developer/apps/new> asks for into a file each,
+   next to the key: the whole content of each file goes into its field.
 
 ### Each release
 
@@ -45,9 +46,9 @@ section, the archive and its SHA-256. A version with a suffix, such as
   <https://apps.nextcloud.com/account/token>), the release workflow uploads
   every release to the App Store after publishing it on GitHub.
 - **By hand:** `dev/appstore.sh release <version>` checks the published
-  archive against its SHA-256 and prints the download link and the signature
-  that <https://apps.nextcloud.com/developer/apps/releases/new> asks for.
-  With `APPSTORE_TOKEN` set, it uploads the release itself.
+  archive against its SHA-256 and writes the download link and the signature
+  that <https://apps.nextcloud.com/developer/apps/releases/new> asks for into a
+  file each. With `APPSTORE_TOKEN` set, it uploads the release itself.
 
 ### What the App Store makes of it
 
