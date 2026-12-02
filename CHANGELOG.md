@@ -22,6 +22,9 @@ versions with a suffix such as `-beta.1` are pre-releases.
 - The Cold storage tab says in the user's language why something did not
   work, and what to do, instead of an English error of the server.
 - The log says once when the NAS stops answering and once when it is back.
+- The app's description and its admin page say to run
+  `occ nctier:recall --all` before the app is disabled or removed: removing
+  it does not bring cold files back.
 
 ### Changed
 

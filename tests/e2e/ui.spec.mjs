@@ -93,6 +93,10 @@ test('the admin page has a simple and an advanced view', async ({ page }) => {
 	await login(page, 'admin', 'admin')
 	await page.goto('/index.php/settings/admin/nctier')
 
+	// Removing the app does not bring cold files back: say how, up front.
+	await expect(page.locator('#nctier-removal')).toContainText('Before you disable or remove nctier, run occ nctier:recall --all')
+	await expect(page.locator('#nctier-removal code')).toHaveText('occ nctier:recall --all')
+
 	await page.getByRole('tab', { name: 'Simple' }).click()
 	await expect(page.getByLabel('Pictures (also raw photos)')).toBeChecked()
 	await expect(page.getByLabel('Archives (zip, 7z, rar, tar, gz, …)')).toBeChecked()

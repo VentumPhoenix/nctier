@@ -11,6 +11,8 @@
 	<description><![CDATA[
 **⚠️ Beta.** nctier is tested extensively against Nextcloud 31 to 35, but it is new. Use it only with data that has an independent backup, and keep snapshots of the NAS dataset.
 
+**Before you disable or remove nctier**, run `occ nctier:recall --all`: it brings every cold file back to the server. Without nctier, Nextcloud cannot open cold files, and removing the app does not bring them back.
+
 **nctier** keeps the files your users work with on the server's fast local disk and moves files that have not been used for a long time to cheaper storage — typically a NAS at home, reachable via SFTP or S3.
 
 Nextcloud, its apps and all sync clients keep seeing every file exactly where it was: same name, size, date and sharing. Opening a cold file streams it from the NAS and keeps a local copy for a while.

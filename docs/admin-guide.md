@@ -273,6 +273,12 @@ Run `occ nctier:recall --all` first. It switches tiering off, brings back
 every cold file, also in the trash bin, in versions, in group folders and in
 external storages of type Local, keeps the minimum free space, and tells you
 when nothing is left. Only then disable the app.
+
+Disabling or removing the app does not bring cold files back: removing it in
+the app list deletes only its folder. Without nctier, Nextcloud cannot open
+cold files; it would serve their placeholders. If that happened, install
+nctier again, the same version or a newer one: its settings, its tables and
+the store are kept, and the cold files open again.
 The data on the NAS stays where it is; delete it there when you no longer
 need it.
 

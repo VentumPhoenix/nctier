@@ -19,6 +19,9 @@
 		<strong><?php p($l->t('This is a beta version.')); ?></strong>
 		<?php p($l->t('Use it only with data that has an independent backup, and keep snapshots of the NAS dataset. Update nctier before updating Nextcloud: if the app is disabled, cold files cannot be opened until it is enabled again.')); ?>
 	</p>
+	<p class="nctier-warning" id="nctier-removal">
+		<?php print_unescaped(str_replace('{command}', '<code>occ nctier:recall --all</code>', \OCP\Util::sanitizeHTML($l->t('Before you disable or remove nctier, run {command}: it brings every cold file back to this server. Without nctier, cold files cannot be opened, and removing the app does not bring them back.')))); ?>
+	</p>
 
 	<div class="nctier-tabs" role="tablist" aria-label="<?php p($l->t('Settings view')); ?>">
 		<button type="button" role="tab" id="nctier-tab-simple" data-view="simple" aria-selected="true"><?php p($l->t('Simple')); ?></button>

@@ -17,6 +17,7 @@ OC.L10N.register(
     "Keeps recently used files on this server and moves files that have not been opened for a long time to a NAS. Nextcloud and all clients keep seeing every file unchanged; folders and previews always stay on this server." : "Behält kürzlich genutzte Dateien auf diesem Server und verschiebt Dateien, die lange nicht geöffnet wurden, auf ein NAS. Nextcloud und alle Clients sehen jede Datei weiterhin unverändert; Ordner und Vorschaubilder bleiben immer auf diesem Server.",
     "This is a beta version." : "Dies ist eine Beta-Version.",
     "Use it only with data that has an independent backup, and keep snapshots of the NAS dataset. Update nctier before updating Nextcloud: if the app is disabled, cold files cannot be opened until it is enabled again." : "Nutzen Sie sie nur für Daten, von denen es eine unabhängige Sicherung gibt, und legen Sie Snapshots des NAS-Datasets an. Aktualisieren Sie nctier vor Nextcloud: Solange die App deaktiviert ist, lassen sich kalte Dateien nicht öffnen.",
+    "Before you disable or remove nctier, run {command}: it brings every cold file back to this server. Without nctier, cold files cannot be opened, and removing the app does not bring them back." : "Bevor Sie nctier deaktivieren oder entfernen, führen Sie {command} aus: Das holt jede kalte Datei auf diesen Server zurück. Ohne nctier lassen sich kalte Dateien nicht öffnen, und das Entfernen der App holt sie nicht zurück.",
     "Settings view" : "Ansicht der Einstellungen",
     "Simple" : "Einfach",
     "Advanced" : "Erweitert",
