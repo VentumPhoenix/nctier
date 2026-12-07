@@ -100,10 +100,67 @@ S3 (SSE-S3, `AES256`, the AWS default) is fine.
 
 ### A mounted directory
 
-A local directory works too, for example an NFS share of the NAS mounted on
-the server. It must be writable by the web server user. A mount that hangs
-blocks every PHP process that touches it, so SFTP or S3 is the better
-choice for a NAS that may go offline.
+A local directory works too: a share of the NAS mounted on the server, for
+example over NFS, or an iSCSI LUN with a file system of its own. Set nctier
+up as you would for SFTP — *Test connection* and *Initialize store* behave
+the same; the mount only replaces the protocol. Keep these things in mind:
+
+- **A hanging mount blocks PHP.** Where SFTP and S3 answer with a timeout
+  and nctier opens its circuit breaker, a mount whose NAS stopped answering
+  blocks the kernel I/O of every PHP process that touches it: background
+  jobs and web requests hang, and nctier's offline detection does not kick
+  in. Choose the mount options below with that in mind. SFTP or S3 is the
+  better choice for a NAS that may go offline.
+- **Verification reads everything back.** The mount cannot hash files on the
+  NAS for nctier; it reads every object back over the network to check it.
+  A large upload therefore costs its traffic twice, once to write and once
+  to verify.
+- **Permissions.** The mount must be writable by the web server user
+  (`www-data`). Over NFS, check that the UIDs line up (`root_squash` maps
+  root to nobody; the export should give the server's `www-data` UID access)
+  and keep the dataset for the nctier user only, mode 700 (see below).
+
+#### NFS
+
+Mount the export with options that let I/O fail instead of hanging:
+
+```
+nas.example:/mnt/tank/nctier  /mnt/nctier  nfs4  _netdev,soft,timeo=600,retrans=2  0  2
+```
+
+- `soft` returns an I/O error when the NAS does not answer within `timeo`
+  (600 = 60 seconds) after `retrans` tries. A hard mount waits forever and
+  is what hangs PHP. `soft` can report an error on a mount that is merely
+  busy; nctier treats that as "the NAS cannot read it just now", keeps the
+  file local or tries again later, and does not mark data missing.
+- `_netdev` waits for the network before mounting at boot.
+- Keep the NAS-side snapshots (step 3): with `soft` mounts, an I/O error
+  during a write is the moment a snapshot saves you.
+
+#### iSCSI
+
+iSCSI is a block device, so give it a file system first — one that supports
+sparse files, like the server's own data directory: ext4, XFS, Btrfs or ZFS.
+Format the LUN, mount it (by UUID, with `_netdev` in `fstab`) and use the
+mount point as the store directory.
+
+- One initiator per LUN: this fits nctier, which works with one Nextcloud
+  server (clustered setups are a known limitation). Never mount the same
+  LUN read-write from two machines.
+- If the link to the NAS drops while the file system is mounted, stop the
+  background jobs (`systemctl stop cron` or disable the jobs) before you
+  remove or repair the device, and check the file system after reconnecting.
+  Writes that did not arrive are the moment a ZFS snapshot on the target
+  would save you.
+- The mount hangs like any other when the target disappears; the caveats
+  above apply.
+
+#### SMB/CIFS
+
+A CIFS mount of an SMB share works the same way, but it is the weakest of
+the three: caching and locking behave differently from a local file system,
+and under load it is less stable than NFS or iSCSI. Prefer NFS or iSCSI for
+a NAS you control; use CIFS only when neither is available.
 
 ### Keeping the cold files safe
 

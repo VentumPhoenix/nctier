@@ -9,6 +9,15 @@ versions with a suffix such as `-beta.1` are pre-releases.
 
 ## Unreleased
 
+### Changed
+
+- The administrator guide documents the mounted-directory store in detail:
+  NFS with `soft` mount options so a hanging NAS does not block PHP, iSCSI
+  with a file system of its own and its single-initiator rule, and why an
+  SMB/CIFS mount is the weakest of the three. It also says what a mount
+  cannot do for nctier: hash objects on the NAS, so verification reads
+  every object back.
+
 ### Testing
 
 - A new test checks that the admin page does not switch to *Active* while
