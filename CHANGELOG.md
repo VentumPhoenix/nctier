@@ -7,7 +7,17 @@
 All notable changes to nctier. Versions follow [Semantic Versioning](https://semver.org/);
 versions with a suffix such as `-beta.1` are pre-releases.
 
-## Unreleased
+## 0.1.0-beta.8 — 2026-12-21
+
+Eighth beta: the administrator guide explains how to use a NAS mounted on
+the server (NFS, iSCSI, SMB/CIFS) as cold storage. The app itself is
+unchanged from 0.1.0-beta.7. **Use it only with data that has an independent
+backup**, and keep snapshots of the NAS dataset.
+
+**Updating from an earlier beta:** replace the `nctier` folder with the new
+one and run `occ upgrade`, or, if nctier came from the App Store, run
+`occ app:update nctier --allow-unstable`. Settings, cold files and the
+store on the NAS are kept; the update from 0.1.0-beta.7 is tested.
 
 ### Changed
 
@@ -20,8 +30,13 @@ versions with a suffix such as `-beta.1` are pre-releases.
 
 ### Testing
 
+- Every scenario the design promises has a test: 269 of 269 (see
+  `docs/test-coverage.md`).
 - A new test checks that the admin page does not switch to *Active* while
   the environment check reports an error, and does once the error is gone.
+- A test of the local directory store that failed in 1 of 256 runs, when
+  the byte it overwrote already held the value it wrote, now damages the
+  object for certain.
 
 ## 0.1.0-beta.7 — 2026-12-02
 

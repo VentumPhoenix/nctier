@@ -32,7 +32,7 @@ The admin page checks the server for these and lists what is missing under
 
 ```bash
 cd /var/www/nextcloud/custom_apps     # or apps/, wherever your apps live
-curl -L https://github.com/VentumPhoenix/nctier/releases/download/v0.1.0-beta.7/nctier-0.1.0-beta.7.tar.gz | tar xz
+curl -L https://github.com/VentumPhoenix/nctier/releases/download/v0.1.0-beta.8/nctier-0.1.0-beta.8.tar.gz | tar xz
 chown -R www-data:www-data nctier
 sudo -u www-data php ../occ app:enable nctier
 ```
