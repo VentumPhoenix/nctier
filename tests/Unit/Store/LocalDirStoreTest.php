@@ -91,10 +91,15 @@ final class LocalDirStoreTest extends TestCase {
 		$key = ObjectPaths::newKey();
 		$result = $this->store->upload($key, new UploadSource($this->source, 100_000));
 		$path = $this->store->root() . '/' . ObjectPaths::object($key);
+		// Invert the byte: a fixed one would change nothing in 1 of 256 runs,
+		// where the random content holds it there already.
 		$handle = fopen($path, 'r+b');
 		fseek($handle, 500);
-		fwrite($handle, 'Z');
+		$byte = fread($handle, 1);
+		fseek($handle, 500);
+		fwrite($handle, chr(ord($byte) ^ 0xff));
 		fclose($handle);
+		self::assertNotSame($sha, hash_file('sha256', $path), 'The object must be damaged');
 
 		$this->store->verify($key, 100_000, $sha, $result->md5, false);
 		$this->expectException(VerificationFailedException::class);
